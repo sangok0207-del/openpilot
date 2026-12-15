@@ -44,3 +44,30 @@ Python manager 프로세스 63개 전부 `manager-catalog` availability에 Rust 
 - 역조향 취소: Rust의 분기 0.5초 유지와 운전자 취소 후 재시도(ATC_CANCELS_MAX)는 그대로 둠. Python은 운전자 역조향에도 재시도 안 함.
 - 경로 감속 페달: route 외 커브 감속(vturn·atc)은 Rust의 회전 전 바닥값 하강 그대로.
 - 기기 검증(device_validation)·성능 검증은 Rust판 전체가 아직 미실시.
+
+## 5. comma openpilot 1.0 (v1.0 8773a6b3f, 2026-12-16) → sangok-rust
+
+Compared v0.11.2..v1.0 (selfdrive/controls, modeld, monitoring, selfdrived, cereal).
+
+| 1.0 change | Verdict | Commit |
+|---|---|---|
+| Always-on sleep detection (AlwaysOnSleepFilter, sleepWarning, SLEEP_THRESH 0.5, 15 alerts → lockout until restart) | Ported (monitoring, selfdrived, cereal) | 8a9e26d9d |
+| desire_helper: count only steering presses that start after engaging | Ported | 0dc84afb5 |
+| ExcessiveActuationCheck: long 1 s buffer, lateral needs steering agreement + valid params | Ported | b7c0e6935 |
+| long_mpc model/radar lead fusion (leadsV3.a, pessimistic fallback) | Ported to the carrot MPC lead trajectory | 0f0bedb9d |
+| curve_speed.py (-0.5 m/s² for ≥2.8 m/s² planned lateral within 6 s) | Ported to the blended (model) target | 0f0bedb9d |
+| modeld curvature floor max(2.5, v) | Already in Rust (modeld/src/action.rs) | - |
+| Autospeed always on (ExperimentalMode removed, e2e candidate always) | Not ported: carrot owns ACC/blended mode switching | - |
+| accel_boost by personality, T_FOLLOW retune, A_CRUISE/allow_throttle removal | Not ported: carrot has its own accel/following tables | - |
+| InitialCruiseSpeedKph | Not ported: carrot cruise init | - |
+| New driving models (big/small pkl, supercombo onnx), dmonitoring model | Not ported: carrot model download/compile | - |
+| startupCruiseCanceled, warningImmediateUser/System sounds, alert texts, UI | Not ported (UI/sound assets) | - |
+| acados qp_solver_iter_max 10 → 20 | Not ported: generated solver | - |
+| PandaState fault enum, cereal bridge removal, Chestnut | Not relevant to C3X/NEXO | - |
+
+Cereal ordinals used here differ from upstream (upstream @16/@17 and
+event @105/@106 are taken in carrot): sleepWarning @135,
+DriverMonitoringState.lockoutUntilRestart @25, sleepAlert1Count @26,
+VisionPolicyState.alwaysOnSleep @8. selfdrived/data/alerts.json got the
+sleepWarning alert by hand (generator source hashes not refreshed).
+Device validation: not run.
