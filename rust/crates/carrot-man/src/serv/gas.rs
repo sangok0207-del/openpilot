@@ -83,6 +83,24 @@ impl CarrotServ {
                 (desired, source.into())
             };
         }
+        if source == "route" {
+            // carrot a5350e34c: a route holds successive bends, not one
+            // dismissible speed event. Honour the pedal while it is held, then
+            // resume the current spatial ceiling (late braking after a released
+            // pedal held the floor through the next turn).
+            self.speed.gas_override = if car.gas_pressed && !car.brake_pressed && car.v_ego >= 0.1 {
+                ego_kph
+            } else {
+                0.
+            };
+            self.speed.gas_pressed_state = car.gas_pressed;
+            self.speed.last_source = source.into();
+            return if desired < self.speed.gas_override {
+                (self.speed.gas_override, "gas".into())
+            } else {
+                (desired, source.into())
+            };
+        }
         if source != self.speed.last_source {
             self.speed.gas_override = 0.;
             self.speed.gas_pressed_state = car.gas_pressed;
@@ -129,16 +147,21 @@ mod tests {
         s
     }
 
-    fn at(s: &mut CarrotServ, kph: f64, gas: bool, cap: f64) -> (f64, String) {
+    fn at_on(s: &mut CarrotServ, source: &str, kph: f64, gas: bool, cap: f64) -> (f64, String) {
         let car = CarState {
             v_ego: kph / 3.6,
             gas_pressed: gas,
             ..CarState::default()
         };
-        s.gas_floor(&car, cap, "route", false, 0.)
+        s.gas_floor(&car, cap, source, false, 0.)
     }
 
-    /// 58 km/h under a route cap: the pedal pressed once, then released.
+    /// A curve cap other than the route (the route floor ends on release).
+    fn at(s: &mut CarrotServ, kph: f64, gas: bool, cap: f64) -> (f64, String) {
+        at_on(s, "vturn", kph, gas, cap)
+    }
+
+    /// 58 km/h under a curve cap: the pedal pressed once, then released.
     fn pressed(turn_info: i64, distance: f64) -> CarrotServ {
         let mut s = serv(turn_info, distance);
         at(&mut s, 58., false, 57.);
@@ -173,5 +196,39 @@ mod tests {
                 "{turn_info} {distance}"
             );
         }
+    }
+
+    #[test]
+    fn a_route_cap_follows_the_pedal_only_while_it_is_held() {
+        // carrot a5350e34c (12-12 route 58.7 -> 48.8 under a released floor of 65)
+        let mut s = serv(-1, 0.);
+        assert_eq!(
+            at_on(&mut s, "route", 65., false, 60.),
+            (60., "route".into())
+        );
+        assert_eq!(at_on(&mut s, "route", 65., true, 58.7), (65., "gas".into()));
+        assert_eq!(at_on(&mut s, "route", 66., true, 55.), (66., "gas".into()));
+        // released: the current ceiling at once, even away from any turn
+        assert_eq!(
+            at_on(&mut s, "route", 65., false, 48.8),
+            (48.8, "route".into())
+        );
+        // brake or standstill never keep a floor
+        let car = CarState {
+            v_ego: 50. / 3.6,
+            gas_pressed: true,
+            brake_pressed: true,
+            ..CarState::default()
+        };
+        assert_eq!(
+            s.gas_floor(&car, 40., "route", false, 0.),
+            (40., "route".into())
+        );
+        assert_eq!(at_on(&mut s, "route", 0., true, 20.), (20., "route".into()));
+        // above the cap the pedal changes nothing
+        assert_eq!(
+            at_on(&mut s, "route", 40., true, 50.),
+            (50., "route".into())
+        );
     }
 }
