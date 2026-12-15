@@ -15,6 +15,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// sangok: hydrogen panel files forwarded to the Jetson HUD as params.
+pub const SANGOK_H2_FILES: [(&str, &str); 2] = [
+    ("H2StationInfo", "/dev/shm/h2_station.json"),
+    ("H2Info", "/dev/shm/h2_info.json"),
+];
+
 pub const SERVICES: [&str; 26] = [
     "carState",
     "carParams",
@@ -250,6 +256,14 @@ impl Builder {
                     Some(((*key).to_owned(), json!(STANDARD.encode(self.param(key)?))))
                 })
                 .collect();
+            // sangok: not real Params; hydrogen station panel and range/economy
+            // written by h2_station_alert (hud_protocol.py H2_STATION_PATH/H2_INFO_PATH).
+            for (key, path) in SANGOK_H2_FILES {
+                if let Ok(bytes) = std::fs::read(path) {
+                    let bytes = &bytes[..bytes.len().min(4096)];
+                    self.settings.insert(key.to_owned(), json!(STANDARD.encode(bytes)));
+                }
+            }
             self.next_params = now + 1.;
         }
         if now >= self.next_network {
