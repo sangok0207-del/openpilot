@@ -33,7 +33,15 @@ jobs:
         run: timeout 17000 bash rust/tools/device_build.sh < /dev/null
       - name: Build log
         if: always()
-        run: tail -n 200 "${{ runner.temp }}/openpilot-build/build.log" || true
+        run: |
+          log="${{ runner.temp }}/openpilot-build/build.log"
+          tail -n 200 "$log" || true
+          # Public annotation (job logs need a login): last lines of the build log.
+          if [ -f "$log" ]; then
+            body=$(grep -v "^\s*$" "$log" | grep -E "error|Error|failed|warning: unused|^\[" | tail -n 60 | sed -e "s/%/%25/g" | sed -e ":a;N;\$!ba;s/
+/%0A/g")
+            echo "::notice title=build log::${body}"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
