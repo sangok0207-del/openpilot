@@ -171,7 +171,6 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     teslaTrafficStopTakeover @131;
     pandaCanFault @132;
     stockSccFault @133;
-    sleepWarning @135;
 
     soundsUnavailableDEPRECATED @47;
   }
@@ -2301,9 +2300,6 @@ struct DriverMonitoringState {
   dm2VisionTimeoutFactor @22 :Float32 = 1;
   dm2InteractionGraceRemaining @23 :Float32;
   dm2Disabled @24 :Bool;
-  # comma 1.0 sleep detection (upstream uses @16/@17, taken here by dm2)
-  lockoutUntilRestart @25 :Bool;
-  sleepAlert1Count @26 :Int8;
 
   alwaysOn @3 :Bool;
   alwaysOnLockout @4 :Bool;
@@ -2340,13 +2336,6 @@ struct DriverMonitoringState {
     pose @5 :Pose;
     wheeltouchFallbackPercent @6 :Int8;
     uncertainOffroadAlertPercent @7 :Int8;
-    alwaysOnSleep @8 :AlwaysOnSleep;
-
-    struct AlwaysOnSleep {
-      warning @0 :Bool;
-      validCount @1 :UInt32;
-      cooldownCount @2 :UInt32;
-    }
 
     struct DistractedTypes {
       pose @0: Bool;

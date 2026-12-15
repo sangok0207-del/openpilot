@@ -169,16 +169,6 @@ impl Controller {
             if dm.get_lockout() || dm.get_always_on_lockout() {
                 self.events.add(E::TooDistracted, false);
             }
-            // comma 1.0: always-on sleep warning, also while openpilot is not engaged.
-            if state.topic("driverMonitoringState")?.updated
-                && dm
-                    .get_vision_policy_state()?
-                    .get_always_on_sleep()?
-                    .get_warning()
-                && dm.get_alert_level()? == AlertLevel::None
-            {
-                self.events.add(E::SleepWarning, false);
-            }
             let vision = dm.get_active_policy()? == MonitoringPolicy::Vision;
             let event = match dm.get_alert_level()? {
                 AlertLevel::One => Some(if vision {

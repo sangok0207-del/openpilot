@@ -8,7 +8,6 @@ mod input;
 mod packet;
 mod pose;
 mod scalar;
-pub mod sleep;
 mod stat;
 pub use input::{DriverData, DriverState, Input};
 use serde::Serialize;
@@ -95,11 +94,6 @@ pub struct DriverMonitoring {
     pub awareness: f64,
     pub last_vision_awareness: f64,
     pub last_wheeltouch_awareness: f64,
-    /// comma 1.0 always-on sleep detection.
-    pub always_on_sleep: sleep::AlwaysOnSleepFilter,
-    pub sleep_alert_1_cnt: u32,
-    pub sleep_alert_1_cnt_cooldown: u32,
-    pub op_engaged_prev: bool,
 }
 impl DriverMonitoring {
     /// `too_distracted` is the original DriverTooDistracted Params value.
@@ -150,10 +144,6 @@ impl DriverMonitoring {
             awareness: 1.,
             last_vision_awareness: 1.,
             last_wheeltouch_awareness: 1.,
-            always_on_sleep: sleep::AlwaysOnSleepFilter::default(),
-            sleep_alert_1_cnt: 0,
-            sleep_alert_1_cnt_cooldown: 0,
-            op_engaged_prev: false,
         }
     }
     pub fn run_step(&mut self, input: &Input) -> Result<(), InputError> {
@@ -179,10 +169,6 @@ impl DriverMonitoring {
         self.pose.cfactor_pitch = (0.3237 + bp * ((0.3133 - 0.3237) / 0.5)) / 0.3133;
         self.pose.cfactor_yaw = (0.5042 + bp * ((0.4020 - 0.5042) / 0.5)) / 0.4020;
         self.update_states(input)
-    }
-    /// comma 1.0: 15 sleep alerts lock openpilot out until the next restart.
-    pub fn lockout_until_restart(&self) -> bool {
-        self.sleep_alert_1_cnt >= sleep::EXCESSIVE_SLEEP_ALERT_LOCKOUT_COUNT
     }
     fn reset_awareness(&mut self) {
         self.awareness = 1.;

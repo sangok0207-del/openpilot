@@ -505,31 +505,6 @@
       ]
     },
     {
-      "event": 135,
-      "name": "sleepWarning",
-      "definitions": [
-        {
-          "category": "permanent",
-          "definition": {
-            "kind": "static",
-            "alert": {
-              "alert_text_1": "PAY ATTENTION",
-              "alert_text_2": "Sleep Detected",
-              "alert_status": 1,
-              "alert_size": 3,
-              "priority": "high",
-              "visual_alert": 2,
-              "audible_alert": 6,
-              "duration": 300,
-              "creation_delay": 0.0,
-              "alert_type": "",
-              "event_type": null
-            }
-          }
-        }
-      ]
-    },
-    {
       "event": 53,
       "name": "ldw",
       "definitions": [
@@ -4723,31 +4698,6 @@
               "visual_alert": 1,
               "audible_alert": 22,
               "duration": 200,
-              "creation_delay": 0.0,
-              "alert_type": "",
-              "event_type": null
-            }
-          }
-        }
-      ]
-    },
-    {
-      "event": 135,
-      "name": "sleepWarning",
-      "definitions": [
-        {
-          "category": "permanent",
-          "definition": {
-            "kind": "static",
-            "alert": {
-              "alert_text_1": "PAY ATTENTION",
-              "alert_text_2": "Sleep Detected",
-              "alert_status": 1,
-              "alert_size": 3,
-              "priority": "high",
-              "visual_alert": 2,
-              "audible_alert": 6,
-              "duration": 300,
               "creation_delay": 0.0,
               "alert_type": "",
               "event_type": null

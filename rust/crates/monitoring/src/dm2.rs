@@ -310,8 +310,7 @@ impl DriverMonitoring2 {
             self.parked_since = None;
             self.parked_reset_done = false;
         }
-        // comma 1.0: an excessive sleep lockout lasts until the next restart.
-        if !eligible || self.monitor.lockout_until_restart() {
+        if !eligible {
             return false;
         }
         let since = *self.parked_since.get_or_insert(now);
