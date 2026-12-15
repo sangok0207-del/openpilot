@@ -19,6 +19,9 @@ use serde::Serialize;
 #[derive(Serialize)]
 pub struct DesireHelper {
     pub frame: u64,
+    /// comma 1.0: a steering press only counts once it starts after engaging.
+    pub engaged_steering_pressed: bool,
+    pub prev_steering_pressed: bool,
     pub lane_change_state: State,
     pub lane_change_direction: u8,
     /// This frame's lane change waited on NooLaneLineGuard.
@@ -188,6 +191,8 @@ impl Default for DesireHelper {
     fn default() -> Self {
         Self {
             frame: 0,
+            engaged_steering_pressed: false,
+            prev_steering_pressed: false,
             lane_change_state: State::Off,
             lane_change_direction: 0,
             noo_line_blocked: false,
@@ -1282,6 +1287,10 @@ impl DesireHelper {
             self.auto_lane_change_enable = false;
             self.next_lane_change = false;
         }
+        self.engaged_steering_pressed = input.lateral_active
+            && car.steering_pressed
+            && (self.engaged_steering_pressed || !self.prev_steering_pressed);
+        self.prev_steering_pressed = car.steering_pressed;
         let blocked = !input.lateral_active
             || self.lane_change_timer > 10.0
             || trailer
@@ -1442,7 +1451,7 @@ impl DesireHelper {
                             if self.next_lane_change && driver_enabled && stalk_press == blinker {
                                 self.next_lane_change = false;
                             }
-                            let torque = car.steering_pressed
+                            let torque = self.engaged_steering_pressed
                                 && if blinker == 1 {
                                     car.steering_torque > 0.0
                                 } else {
@@ -2973,6 +2982,36 @@ mod pocket_tests {
         against.car.steering_torque = 1.;
         step(&mut helper, &against);
         assert_eq!(helper.desire, 0, "released by the driver");
+    }
+
+    #[test]
+    fn a_steering_press_held_from_before_engaging_does_not_start_a_change() {
+        // comma 1.0 desire_helper: only presses that start after engaging count.
+        let mut helper = DesireHelper::new(false, None);
+        helper.config.need_torque = 1; // the torque-confirmed lane change setting
+        let mut frame = middle_lane(60., "");
+        frame.lateral_active = false;
+        frame.car.steering_pressed = true;
+        frame.car.steering_torque = 1.;
+        run(&mut helper, &frame, 20);
+        frame.lateral_active = true;
+        frame.car.left_blinker = true;
+        frame.car.blinker_lever = 1;
+        // (carrot starts a held blinker on its own after ~4 s: stay well before it)
+        for _ in 0..40 {
+            step(&mut helper, &frame);
+            assert_ne!(helper.lane_change_state, State::Starting);
+        }
+        frame.car.steering_pressed = false;
+        frame.car.steering_torque = 0.;
+        run(&mut helper, &frame, 2);
+        frame.car.steering_pressed = true;
+        frame.car.steering_torque = 1.;
+        let started = (0..10).any(|_| {
+            step(&mut helper, &frame);
+            helper.lane_change_state == State::Starting
+        });
+        assert!(started, "a fresh press after engaging still starts it");
     }
 
     #[test]
