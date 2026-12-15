@@ -390,3 +390,27 @@ fn impact_imu_runtime_gate_rejects_invalid_pose_replay_and_stale_sensors() {
         );
     }
 }
+fn sleep_packet(now: f64, level: log_capnp::driver_monitoring_state::AlertLevel) -> Vec<u8> {
+    let mut m = capnp::message::Builder::new_default();
+    let mut root = m.init_root::<log_capnp::event::Builder>();
+    root.set_valid(true);
+    root.set_log_mono_time((now * 1e9) as u64);
+    let mut dm = root.init_driver_monitoring_state();
+    dm.set_alert_level(level);
+    dm.init_vision_policy_state()
+        .init_always_on_sleep()
+        .set_warning(true);
+    capnp::serialize::write_message_to_words(&m)
+}
+#[test]
+fn an_always_on_sleep_warning_raises_the_sleep_alert_only_without_a_dm_alert() {
+    use log_capnp::driver_monitoring_state::AlertLevel;
+    let (mut c, mut effects, mut state) = fixture();
+    state.update(1., &[sleep_packet(1., AlertLevel::None)]).unwrap();
+    c.driver_monitoring(&state, &mut effects).unwrap();
+    assert!(c.events.names().contains(&E::SleepWarning));
+    c.events.clear();
+    state.update(1.05, &[sleep_packet(1.05, AlertLevel::One)]).unwrap();
+    c.driver_monitoring(&state, &mut effects).unwrap();
+    assert!(!c.events.names().contains(&E::SleepWarning));
+}

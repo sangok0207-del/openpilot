@@ -22,12 +22,16 @@ impl From<&Input> for EventInput {
 
 impl DriverMonitoring {
     pub(crate) fn update_events(&mut self, input: EventInput) {
+        self.always_on_sleep
+            .update_warning(self.active_policy == Policy::Vision);
+        self.sleep_alert_1_cnt_cooldown = self.sleep_alert_1_cnt_cooldown.saturating_sub(1);
+        let alert_level_prev = self.alert_level;
         self.alert_level = AlertLevel::None;
         self.driver_interacting = input.interacting;
         if self.alert_3_cnt >= 2 || self.no_response_cnt >= 1 {
             self.too_distracted = true;
         }
-        if self.too_distracted {
+        if self.too_distracted && !self.lockout_until_restart() {
             self.lockout_time += 1;
             if self.lockout_time > 36000 {
                 self.too_distracted = false;
@@ -94,6 +98,53 @@ impl DriverMonitoring {
             self.alert_level = AlertLevel::Two;
         } else if self.awareness <= self.threshold_alert_1 {
             self.alert_level = AlertLevel::One;
+            if alert_level_prev == AlertLevel::None
+                && self.active_policy == Policy::Vision
+                && certainly_distracted
+                && self.distracted_types.sleep
+                && self.sleep_alert_1_cnt_cooldown == 0
+            {
+                self.sleep_alert_1_cnt = (self.sleep_alert_1_cnt + 1)
+                    .min(crate::sleep::EXCESSIVE_SLEEP_ALERT_LOCKOUT_COUNT);
+                self.sleep_alert_1_cnt_cooldown =
+                    (crate::sleep::SLEEP_ALERT_1_CNT_COOLDOWN / crate::DT_DMON) as u32;
+                self.too_distracted |= self.lockout_until_restart();
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod sleep_lockout_tests {
+    use crate::{sleep::EXCESSIVE_SLEEP_ALERT_LOCKOUT_COUNT, DriverMonitoring, Input};
+
+    fn asleep() -> Input {
+        let mut input = Input::default();
+        input.driver.left.sleep_prob = 0.9;
+        input
+    }
+
+    #[test]
+    fn fifteen_sleep_alerts_lock_out_until_restart() {
+        let mut dm = DriverMonitoring::new(false, false, false);
+        let awake = Input::default();
+        let mut alerts = 0;
+        while alerts < EXCESSIVE_SLEEP_ALERT_LOCKOUT_COUNT {
+            for _ in 0..200 {
+                dm.run_step(&asleep()).unwrap();
+            }
+            // driver wakes up: awareness recovers and the 20 s count cooldown passes
+            for _ in 0..800 {
+                dm.run_step(&awake).unwrap();
+            }
+            alerts += 1;
+            assert_eq!(dm.sleep_alert_1_cnt, alerts);
+        }
+        assert!(dm.lockout_until_restart());
+        assert!(dm.too_distracted);
+        for _ in 0..40000 {
+            dm.run_step(&awake).unwrap();
+        }
+        assert!(dm.too_distracted, "the sleep lockout does not time out");
     }
 }

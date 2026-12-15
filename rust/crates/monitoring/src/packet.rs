@@ -18,6 +18,8 @@ impl DriverMonitoring {
         event.set_log_mono_time(log_mono_time);
         let mut dm = event.init_driver_monitoring_state();
         dm.set_lockout(self.too_distracted);
+        dm.set_lockout_until_restart(self.lockout_until_restart());
+        dm.set_sleep_alert1_count(self.sleep_alert_1_cnt as i8);
         dm.set_lockout_recovery_percent(percent(f64::from(self.lockout_time) / 36000.)?);
         dm.set_alert3_count(
             i8::try_from(self.alert_3_cnt)
@@ -88,6 +90,10 @@ impl DriverMonitoring {
         vision.set_uncertain_offroad_alert_percent(percent(
             f64::from(self.dcam_uncertain_cnt) / 1200.,
         )?);
+        let mut sleep = vision.reborrow().init_always_on_sleep();
+        sleep.set_warning(self.always_on_sleep.warning);
+        sleep.set_valid_count(self.always_on_sleep.frames);
+        sleep.set_cooldown_count(self.always_on_sleep.warning_cooldown);
         let mut wheel = dm.init_wheeltouch_policy_state();
         wheel.set_awareness_percent(percent(if self.active_policy == Policy::Vision {
             self.last_wheeltouch_awareness
@@ -165,6 +171,7 @@ impl crate::DriverMonitoring2 {
         });
         if disabled {
             dm.set_lockout(false);
+            dm.set_lockout_until_restart(false);
             dm.set_alert_count_lockout_percent(0);
             dm.set_alert_time_lockout_percent(0);
             dm.set_lockout_recovery_percent(0);
@@ -179,6 +186,7 @@ impl crate::DriverMonitoring2 {
             vision.set_awareness_step(0.);
             vision.set_is_distracted(false);
             vision.set_uncertain_offroad_alert_percent(0);
+            vision.reborrow().get_always_on_sleep()?.set_warning(false);
             let mut types = vision.get_distracted_types()?;
             types.set_pose(false);
             types.set_eye(false);
