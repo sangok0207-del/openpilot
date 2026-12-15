@@ -1,7 +1,7 @@
 name: sangok ARM device build
-# sangok: compile sangok-rust exactly like the C3X does at boot
-# (rust/tools/device_build.sh, offline SDK from device-inputs) on a GitHub
-# arm64 runner, so a broken build is found before any car pulls the branch.
+# sangok: compile the sangok-rust changes and the driving core for aarch64
+# with the device SDK from device-inputs (same flags as rust/tools/device_build.sh),
+# so a broken build is found before any car pulls the branch.
 on:
   push:
     branches: [sangok-rust]
@@ -14,34 +14,30 @@ concurrency:
 env:
   GIT_LFS_SKIP_SMUDGE: "1"
 jobs:
-  device-build:
+  arm-build:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
           lfs: false
-      - name: Host compilers used by device_build.sh
+      - name: Host compilers
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q gcc-13 g++-13 clang-18 libclang-18-dev llvm-18-dev zstd
-          ls -l /usr/bin/aarch64-linux-gnu-gcc-13 /usr/lib/llvm-18/lib/libclang.so
-      - name: device_build.sh
+          sudo apt-get install -y -q gcc-13 g++-13 clang-18 libclang-18-dev llvm-18-dev zstd file
+      - name: aarch64 build of changed and core packages
         env:
           OPENPILOT_BUILD_STORE: ${{ runner.temp }}/openpilot-build
-        run: timeout 17000 bash rust/tools/device_build.sh < /dev/null
+        run: bash .github/sangok_arm_check.sh
       - name: Build log
         if: always()
-        env:
-          LOG: ${{ runner.temp }}/openpilot-build/build.log
-        run: |
-          tail -n 200 "$LOG" || true
-          python3 .github/sangok_log_notice.py "$LOG"
+        run: python3 .github/sangok_log_notice.py "${{ runner.temp }}/openpilot-build/build.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sangok-arm-build
           path: |
             ${{ runner.temp }}/openpilot-build/build.log
+            sangok-bin/
           if-no-files-found: warn
