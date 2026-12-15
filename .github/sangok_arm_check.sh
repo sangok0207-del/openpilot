@@ -25,6 +25,7 @@ packages=(
   sangok-h2 sangok-upload
   openpilot-card openpilot-plannerd openpilot-controlsd openpilot-jetlink
   openpilot-manager-catalog openpilot-selfdrived openpilot-radard openpilot-pandad
+  openpilot-carrot-man openpilot-driving-modeld
 )
 args=()
 for p in "${packages[@]}"; do args+=(-p "$p"); done
