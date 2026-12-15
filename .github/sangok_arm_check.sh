@@ -33,7 +33,7 @@ cargo --config 'source.crates-io.replace-with="device-vendor"' \
   build --manifest-path rust/Cargo.toml --locked --offline --release \
   --target aarch64-unknown-linux-gnu -j 4 "${args[@]}" 2>&1 | tee "$store/build.log"
 out=$store/target/aarch64-unknown-linux-gnu/release
-ls -l "$out"/sangok-h2-station-alert "$out"/sangok-auto-upload "$out"/openpilot-card | tee -a "$store/build.log"
+find "$out" -maxdepth 1 -type f -perm -u+x -printf "%f %s\n" | sort | sed "s/^/[bin] /" | tee -a "$store/build.log"
 file "$out"/sangok-h2-station-alert | tee -a "$store/build.log"
 mkdir -p "$root/sangok-bin"
 cp "$out"/sangok-h2-station-alert "$out"/sangok-auto-upload "$root/sangok-bin/"
