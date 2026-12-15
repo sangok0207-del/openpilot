@@ -151,6 +151,8 @@ fn availability(name: &str) -> RustAvailability {
         "carrot_webrtcd" => ("openpilot-webrtc", "openpilot-carrot-webrtcd"),
         "webcamerad" => ("openpilot-webcam", "openpilot-webcam"),
         "webjoystick" => ("openpilot-webjoystick", "openpilot-webjoystick"),
+        // sangok: owner-only processes (see crates/sangok-*).
+        "h2_station_alert" => ("sangok-h2", "sangok-h2-station-alert"),
         _ => return RustAvailability::NotPorted,
     };
     RustAvailability::Candidate { package, binary, limitation: "Isolated host candidate; native external dependencies remain; manager selection, complete startup/upload and AGNOS/device acceptance pending. See rust/port-status.json for component-specific limits." }
@@ -682,6 +684,15 @@ pub fn catalog(config: ImportConfig) -> Vec<Descriptor> {
             },
             Always,
             config.tici,
+            true,
+        ),
+        Descriptor::new(
+            "h2_station_alert",
+            Python {
+                module: "openpilot.selfdrive.carrot.h2_station_alert",
+            },
+            Always,
+            !config.pc,
             true,
         ),
         Descriptor::new(

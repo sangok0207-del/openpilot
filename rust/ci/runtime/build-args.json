@@ -56,6 +56,8 @@
   "-p",
   "openpilot-feedbackd",
   "-p",
+  "sangok-h2",
+  "-p",
   "openpilot-hardware-control",
   "-p",
   "openpilot-hardwared",

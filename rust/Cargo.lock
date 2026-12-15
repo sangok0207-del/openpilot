@@ -5344,6 +5344,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sangok-h2"
+version = "0.1.0"
+dependencies = [
+ "capnp",
+ "openpilot-cereal",
+ "openpilot-managed-entry",
+ "openpilot-messaging",
+ "serde_json",
+ "signal-hook",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "sansio"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
