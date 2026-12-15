@@ -80,6 +80,10 @@ impl Inputs {
             }
         } else {
             pt.add("EMS21", Some(f64::NAN), false, now)?;
+            if config.flags & f::FCEV != 0 {
+                // sangok: 0x511 hydrogen tank level (Nexo); optional so a missing frame never faults CAN.
+                pt.add("FCEV_HYDROGEN", Some(f64::NAN), false, now)?;
+            }
         }
         let pedal = match super::pedal::configured(&config.candidate, config.flags) {
             Some(profile) => {

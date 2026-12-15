@@ -36,6 +36,16 @@ pub fn update(state: &mut State, mut ret: car_state::Builder<'_>, now: u64) -> R
             1.,
         ))?);
     }
+    if state.config.flags & f::FCEV != 0
+        && timestamp(state, Channel::Pt, "FCEV_HYDROGEN", Some("HYDROGEN_LEVEL")) > 0
+    {
+        // sangok: Nexo hydrogen percentage shown as fuel gauge on the HUD.
+        ret.set_fuel_gauge(float32(clip(
+            pt(state, ("FCEV_HYDROGEN", "HYDROGEN_LEVEL"), now)? / 100.,
+            0.,
+            1.,
+        ))?);
+    }
     state_fields::wheels(
         state,
         ret.reborrow(),
@@ -240,4 +250,27 @@ pub fn update(state: &mut State, mut ret: car_state::Builder<'_>, now: u64) -> R
         false
     };
     super::state_navigation::update(state, ret, camera, false, false)
+}
+
+#[cfg(test)]
+mod sangok_hydrogen_tests {
+    use openpilot_can::{dbc::Dbc, parser::Parser, Frame, Packet};
+    use std::sync::Arc;
+
+    #[test]
+    fn nexo_hydrogen_level_decodes_from_0x511() {
+        // sangok: 10-22 car check, cluster H2 46% = byte 2 value 92 (x0.5).
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../opendbc_repo/opendbc/dbc/hyundai_kia_generic.dbc");
+        let dbc = Arc::new(Dbc::load(&path).unwrap());
+        let mut parser = Parser::new(dbc, 0, 0);
+        parser.add("FCEV_HYDROGEN", Some(f64::NAN), false, 0).unwrap();
+        parser
+            .update(&[Packet {
+                mono_time: 1_000_000_000,
+                frames: vec![Frame { address: 1297, data: vec![0, 0, 92, 0, 0, 0, 0, 0], bus: 0 }],
+            }])
+            .unwrap();
+        assert_eq!(parser.signal("FCEV_HYDROGEN", "HYDROGEN_LEVEL").unwrap(), 46.);
+    }
 }
