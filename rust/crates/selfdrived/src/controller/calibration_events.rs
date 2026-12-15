@@ -124,6 +124,8 @@ impl Controller {
                 ego_acceleration: f64::from(cs.get_a_ego()),
                 ego_speed: f64::from(cs.get_v_ego()),
                 roll: f64::from(views.parameters()?.get_roll()),
+                curvature: f64::from(views.controls()?.get_curvature()),
+                parameters_valid: views.parameters()?.get_valid(),
             };
             if let Some(excessive) = self.excessive_actuation_check.update(&input, pose)? {
                 if !self.excessive_actuation {
