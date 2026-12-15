@@ -1,0 +1,44 @@
+name: sangok ARM device build
+# sangok: compile sangok-rust exactly like the C3X does at boot
+# (rust/tools/device_build.sh, offline SDK from device-inputs) on a GitHub
+# arm64 runner, so a broken build is found before any car pulls the branch.
+on:
+  push:
+    branches: [sangok-rust]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sangok-arm-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GIT_LFS_SKIP_SMUDGE: "1"
+jobs:
+  device-build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          lfs: false
+      - name: Host compilers used by device_build.sh
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-13 g++-13 clang-18 libclang-18-dev llvm-18-dev zstd
+          ls -l /usr/bin/aarch64-linux-gnu-gcc-13 /usr/lib/llvm-18/lib/libclang.so
+      - name: device_build.sh
+        env:
+          OPENPILOT_BUILD_STORE: ${{ runner.temp }}/openpilot-build
+        run: timeout 17000 bash rust/tools/device_build.sh < /dev/null
+      - name: Build log
+        if: always()
+        run: tail -n 200 "${{ runner.temp }}/openpilot-build/build.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sangok-arm-build
+          path: |
+            ${{ runner.temp }}/openpilot-build/build.log
+            rust/bin/sangok-*
+          if-no-files-found: warn
