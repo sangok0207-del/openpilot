@@ -51,7 +51,7 @@ Compared v0.11.2..v1.0 (selfdrive/controls, modeld, monitoring, selfdrived, cere
 
 | 1.0 change | Verdict | Commit |
 |---|---|---|
-| Always-on sleep detection (AlwaysOnSleepFilter, sleepWarning, SLEEP_THRESH 0.5, 15 alerts → lockout until restart) | Ported (monitoring, selfdrived, cereal) | 8a9e26d9d |
+| Always-on sleep detection (AlwaysOnSleepFilter, sleepWarning, SLEEP_THRESH 0.5, 15 alerts → lockout until restart) | Not ported: owner keeps carrot DM (8a9e26d9d reverted in 38156cae6) | - |
 | desire_helper: count only steering presses that start after engaging | Ported | 0dc84afb5 |
 | ExcessiveActuationCheck: long 1 s buffer, lateral needs steering agreement + valid params | Ported | b7c0e6935 |
 | long_mpc model/radar lead fusion (leadsV3.a, pessimistic fallback) | Ported to the carrot MPC lead trajectory | 0f0bedb9d |
@@ -65,9 +65,4 @@ Compared v0.11.2..v1.0 (selfdrive/controls, modeld, monitoring, selfdrived, cere
 | acados qp_solver_iter_max 10 → 20 | Not ported: generated solver | - |
 | PandaState fault enum, cereal bridge removal, Chestnut | Not relevant to C3X/NEXO | - |
 
-Cereal ordinals used here differ from upstream (upstream @16/@17 and
-event @105/@106 are taken in carrot): sleepWarning @135,
-DriverMonitoringState.lockoutUntilRestart @25, sleepAlert1Count @26,
-VisionPolicyState.alwaysOnSleep @8. selfdrived/data/alerts.json got the
-sleepWarning alert by hand (generator source hashes not refreshed).
 Device validation: not run.
