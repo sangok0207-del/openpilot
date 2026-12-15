@@ -58,6 +58,8 @@
   "-p",
   "sangok-h2",
   "-p",
+  "sangok-upload",
+  "-p",
   "openpilot-hardware-control",
   "-p",
   "openpilot-hardwared",

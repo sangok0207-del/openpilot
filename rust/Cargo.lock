@@ -5358,6 +5358,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sangok-upload"
+version = "0.1.0"
+dependencies = [
+ "openpilot-dashcam-upload",
+ "openpilot-logging",
+ "openpilot-managed-entry",
+ "openpilot-web-upload",
+ "serde_json",
+ "signal-hook",
+]
+
+[[package]]
 name = "sansio"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
