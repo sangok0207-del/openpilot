@@ -25,7 +25,7 @@ jobs:
       - name: Host compilers
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q gcc-13 g++-13 clang-18 libclang-18-dev llvm-18-dev zstd file
+          sudo apt-get install -y -q gcc-13 g++-13 clang-18 libclang-18-dev llvm-18-dev zstd file capnproto libcapnp-dev
       - name: aarch64 build of changed and core packages
         env:
           OPENPILOT_BUILD_STORE: ${{ runner.temp }}/openpilot-build
