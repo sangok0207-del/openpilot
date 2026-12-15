@@ -45,6 +45,8 @@ pub struct Input<'a> {
     pub long_active_checks: bool,
     /// carState `logMonoTime`-domain now (boot time ns).
     pub boot_ns: u64,
+    /// liveParameters.roll for comma 1.0 curve speed.
+    pub roll: f64,
 }
 
 // Camera and live radar wakeups may share one radarState selection.
@@ -89,6 +91,8 @@ impl TrackHistory {
 
 pub struct LongitudinalPlanner {
     vehicle: Vehicle,
+    /// comma 1.0 curve speed offset on the model's (blended) acceleration.
+    pub curve_speed: crate::curve_speed::CurveSpeed,
     pub mpc: LongitudinalMpc,
     pub fcw: bool,
     dt: f64,
@@ -151,6 +155,7 @@ impl LongitudinalPlanner {
             mpc: LongitudinalMpc::load(directory, crate::types::PlannerMode::Acc, dt)?,
             fcw: false,
             dt,
+            curve_speed: crate::curve_speed::CurveSpeed::new(dt),
             desired_acceleration: acceleration,
             desired_speed: FirstOrderFilter::new(speed, 2., dt, true),
             target_acceleration: 0.,

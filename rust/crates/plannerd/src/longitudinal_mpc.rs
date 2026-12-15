@@ -41,6 +41,8 @@ pub struct Input<'a> {
     pub cutout_enabled: bool,
     /// carrot's Tesla stop-line endpoint (already less STOP_BUFFER).
     pub tesla_stop_distance: Option<f64>,
+    /// modelV2.leadsV3[0..2].a for comma 1.0 model/radar lead fusion.
+    pub model_lead_accels: [Option<&'a [f64]>; 2],
 }
 
 pub struct LongitudinalMpc {

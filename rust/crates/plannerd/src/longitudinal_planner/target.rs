@@ -84,8 +84,11 @@ impl LongitudinalPlanner {
             self.target_speed = speed;
             self.should_stop = should_stop;
         } else {
-            self.target_acceleration =
-                minimum(acceleration, input.carrot.model.action.desired_acceleration);
+            // comma 1.0: slow the model's target for a sharp curve it plans.
+            self.target_acceleration = minimum(
+                acceleration,
+                input.carrot.model.action.desired_acceleration + self.curve_speed.accel_offset,
+            );
             self.target_speed = minimum(speed, input.carrot.model.action.desired_velocity);
             self.should_stop = input.carrot.model.action.should_stop || should_stop;
         }

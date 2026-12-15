@@ -128,6 +128,12 @@ impl Decoded {
                     "modelV2",
                 ])?,
             boot_ns: boot_ns(),
+            roll: match views.0.topic("liveParameters")?.event()?.which() {
+                Ok(openpilot_cereal::log_capnp::event::LiveParameters(Ok(live))) => {
+                    f64::from(live.get_roll())
+                }
+                _ => 0.,
+            },
         })
     }
 }

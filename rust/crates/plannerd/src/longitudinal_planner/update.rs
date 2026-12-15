@@ -134,6 +134,10 @@ impl LongitudinalPlanner {
         };
         let turn_blocked = turn_limits[1] < limits[1] - 0.05;
         if reset {
+            self.curve_speed.reset();
+        }
+        self.curve_speed.update(input.carrot.model, input.roll);
+        if reset {
             self.set_speed_filter(speed);
             self.desired_acceleration = clip(car.a_ego, limits[0], limits[1]);
             self.mpc
@@ -216,6 +220,9 @@ impl LongitudinalPlanner {
                     && !input.force_deceleration
                     && !self.should_stop,
                 tesla_stop_distance,
+                model_lead_accels: std::array::from_fn(|i| {
+                    input.carrot.model.leads_v3.get(i).map(|lead| lead.a.as_slice())
+                }),
             },
             mono_clock,
         )?;

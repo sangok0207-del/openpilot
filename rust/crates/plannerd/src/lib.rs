@@ -5,6 +5,7 @@ pub mod car_state;
 pub mod car_state_decode;
 pub mod carrot;
 pub mod coasting;
+pub mod curve_speed;
 #[cfg(feature = "native-skip-miri")]
 pub mod config;
 pub mod driving_mode;
