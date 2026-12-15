@@ -1642,26 +1642,48 @@ impl DesireHelper {
         self.left.commit_last();
         self.right.commit_last();
         self.prev_desire_enabled = enabled;
+        // carrot fc3d9d146: while an ATC-begun change executes, the fork cue may
+        // already read "... canceled" and the lamp may be gone. The veto then
+        // follows the executing maneuver's direction, never a new lamp.
+        let executing_atc = self.atc_lane_change
+            && matches!(self.lane_change_state, State::Starting | State::Finishing);
+        let veto_side = if executing_atc {
+            self.lane_change_direction
+        } else {
+            blinker
+        };
         let against = car.steering_pressed
-            && ((car.steering_torque < 0.0 && blinker == 1)
-                || (car.steering_torque > 0.0 && blinker == 2));
+            && ((car.steering_torque < 0.0 && veto_side == 1)
+                || (car.steering_torque > 0.0 && veto_side == 2));
+        let fork_cancelled = executing_atc
+            && ((self.lane_change_direction == 1 && self.atc_type == "fork left canceled")
+                || (self.lane_change_direction == 2 && self.atc_type == "fork right canceled"));
         // An ATC fork change ends only on a held push (carrot-man fork_cancel.rs uses
         // the same 0.5 s): a one-frame touch on the wheel at the start of the change
         // dropped the 문막 exit (00000d0e 75:09, closed-loop lane sim). A driver's own
         // lane change still ends on the first push.
-        let fork = atc_only && self.atc_type.starts_with("fork");
+        let fork = (atc_only || executing_atc) && self.atc_type.starts_with("fork");
         self.fork_against = if against && fork {
             self.fork_against + DT
         } else {
             0.0
         };
-        let cancel = against && (!fork || self.fork_against >= FORK_CANCEL_HOLD_S);
+        let cancel =
+            fork_cancelled || (against && (!fork || self.fork_against >= FORK_CANCEL_HOLD_S));
         if cancel && self.lane_change_state != State::Off {
             self.lane_change_direction = 0;
             self.lane_change_state = State::Off;
             self.blinker_ignore = true;
-            if atc_only {
+            if atc_only || executing_atc {
                 self.atc_cancels = self.atc_cancels.saturating_add(1);
+            }
+            if fork_cancelled {
+                // carrot fc3d9d146: navigation itself cancelled the fork; stay
+                // out until its cue changes. A driver push keeps the bounded
+                // retry of this port (ATC_CANCELS_MAX).
+                self.atc_active = 2;
+                self.next_lane_change = false;
+                self.lane_change_ll_prob = 1.0;
             }
         }
         if matches!(self.lane_change_state, State::Off | State::PreLaneChange) {
@@ -3221,6 +3243,58 @@ mod pocket_tests {
             helper.update(&back, keep, |_| None).expect("valid model");
         }
         assert_eq!(helper.lane_change_state, State::Off);
+    }
+
+    #[test]
+    fn an_executing_atc_change_ends_on_countersteer_after_the_lamp_is_gone() {
+        // carrot fc3d9d146: the fork cue already reads "canceled" (lamp gone)
+        let keep = || Config {
+            atc_without_bsd: true,
+            ..Config::default()
+        };
+        let start = |helper: &mut DesireHelper| {
+            for _ in 0..200 {
+                helper
+                    .update(&middle_lane(60., "atc right"), keep, |_| None)
+                    .expect("valid model");
+                if helper.lane_change_state == State::Starting {
+                    return;
+                }
+            }
+            panic!("the ATC change never started");
+        };
+        // the navigation cue is cancelled: ends at once, no new lamp needed
+        let mut helper = atc_ready();
+        start(&mut helper);
+        assert!(helper.atc_lane_change);
+        helper
+            .update(&middle_lane(60., "fork right canceled"), keep, |_| None)
+            .expect("valid model");
+        assert_eq!(helper.lane_change_state, State::Off);
+        assert_eq!(helper.atc_active, 2);
+        // the cue dropped to none while the driver steers back against it
+        let mut helper = atc_ready();
+        start(&mut helper);
+        let mut back = middle_lane(60., "");
+        back.car.steering_pressed = true;
+        back.car.steering_torque = 1.;
+        helper.update(&back, keep, |_| None).expect("valid model");
+        assert_eq!(helper.lane_change_state, State::Off);
+        // a push toward the change keeps it
+        let mut helper = atc_ready();
+        start(&mut helper);
+        let mut with = middle_lane(60., "");
+        with.car.steering_pressed = true;
+        with.car.steering_torque = -1.;
+        helper.update(&with, keep, |_| None).expect("valid model");
+        assert_ne!(helper.lane_change_state, State::Off);
+        // a cancelled cue for the other side does not end it
+        let mut helper = atc_ready();
+        start(&mut helper);
+        helper
+            .update(&middle_lane(60., "fork left canceled"), keep, |_| None)
+            .expect("valid model");
+        assert_ne!(helper.lane_change_state, State::Off);
     }
 
     #[test]
