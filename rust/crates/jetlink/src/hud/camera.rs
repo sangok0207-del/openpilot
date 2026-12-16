@@ -14,9 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const WIDTH: usize = 384;
-pub const HEIGHT: usize = 240;
-const MAX_JPEG: usize = 20 * 1024;
+pub const WIDTH: usize = 960; // sangok: 11-19 carrot HUD 960x600
+pub const HEIGHT: usize = 600;
+const MAX_JPEG: usize = 80 * 1024;
 /// Previews older than this are not offered (`CameraPublisher.latest`).
 const MAX_AGE: f64 = 0.3;
 
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn downscale_uses_whole_frame_and_interleaved_chroma() {
-        let (width, height, stride) = (768usize, 480usize, 800usize);
+        let (width, height, stride) = (2 * WIDTH, 2 * HEIGHT, 2 * WIDTH + 32);
         let uv_offset = stride * height;
         let mut data = vec![0u8; uv_offset + stride * height / 2];
         for row in 0..height {

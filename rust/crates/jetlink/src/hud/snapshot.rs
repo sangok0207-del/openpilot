@@ -75,7 +75,7 @@ pub const PARAMS: [&str; 23] = [
     "UsbGpuActive",
 ];
 /// Bounded display allocation on both ends.
-pub const MAX_SNAPSHOT: usize = 96 * 1024;
+pub const MAX_SNAPSHOT: usize = 320 * 1024; // sangok: two 960x600 previews
 const INDICATOR_DISPLAY: &str = "/dev/shm/carrot-indicator-display.json";
 
 /// `encode_snapshot`: optional parts give way, in carrot's order, before the
