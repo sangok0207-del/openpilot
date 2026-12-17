@@ -358,7 +358,18 @@ impl<P: crate::predictor::CutOutPredictor> Controller<P> {
                     horizon: estimate.time_to_overlap_s,
                 },
             );
-            let detected = self.cut_in_sensitivity > 0 && estimate.confirmed_cutin && compete;
+            // sangok 12-17 (팔붕 GV80 12-11 패치 이식): 카메라 확인 없는 레이더 단독 물체가
+            // 차로 밖(|d_path|>=1.55m)에 있고 안쪽으로 들어오지 않으면(<0.25m/s) 앞차가 있을 때 끼어들기 급제동 안 함.
+            let inward_sign = if estimate.d_path != 0. { -estimate.d_path.signum() } else { 0. };
+            let off_path_uncorroborated = !estimate.vision_supported
+                && lead_one.as_ref().is_some_and(|primary| primary.status)
+                && estimate.d_path.abs() >= 1.55
+                && inward_sign * lead.v_lat < 0.25
+                && inward_sign * estimate.d_path_rate < 0.25;
+            let detected = self.cut_in_sensitivity > 0
+                && estimate.confirmed_cutin
+                && compete
+                && !off_path_uncorroborated;
             if detected {
                 confirmed_leads.push(lead);
             }
@@ -370,6 +381,7 @@ impl<P: crate::predictor::CutOutPredictor> Controller<P> {
                 || estimate.parallel_drift
                 || estimate.rear_pass
                 || estimate.stationary_pair_alias
+                || off_path_uncorroborated
             {
                 if active.as_ref() == Some(&identity) {
                     self.lead_two_tracker.reset();
