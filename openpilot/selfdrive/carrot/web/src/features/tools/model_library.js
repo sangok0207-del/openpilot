@@ -1,9 +1,12 @@
 ﻿"use strict";
 const EN = {
-  title: "External driving model", internal: "Internal model: CD210 (fixed)",
+  title: "Driving models", internal: "Internal model", external: "External model",
+  internal_help: "Used without an external GPU or when it disconnects. Restart comma to apply. Scarab compiles on first use.",
+  internal_saved: "Saved. Restart comma to apply.", failed: "Scarab failed to start. Using CD210.",
   help: "One choice for eGPU and Jetson. Choosing saves the next-boot selection. Reboot comma and Jetson while parked with ignition off and internet available. First use downloads files; Jetson also prepares its engine.",
+  change: "Change model", close: "Close", pending_apply: "Apply after restart",
   current: "This boot", next: "Next boot", saved: "Saved. Reboot comma and Jetson to apply.",
-  noo: "NOO supported", no_noo: "NOO not supported", shared: "N16 supports navigation inputs. Flip Flop, Light speed and Light speed 2 do not.",
+  noo: "NOO supported", no_noo: "NOO not supported", shared: "Only N16 Nav supports navigation inputs.",
 
 };
 function t(key) { return typeof getUIText === "function" ? getUIText(`model_library_${key}`, EN[key]) : EN[key]; }
@@ -12,7 +15,7 @@ async function action(kind, model) {
   try {
     const response = await postJson("/api/egpu/model/library", { action: kind, model });
     renderLibrary(response.library, true);
-    if (kind === "select" && typeof showAppToast === "function") showAppToast(t("saved"));
+    if (typeof showAppToast === "function") showAppToast(t(kind === "select" ? "saved" : "internal_saved"));
     globalThis.CarrotEgpuModel?.refresh();
     return true;
   } catch (error) {
@@ -25,14 +28,47 @@ export function renderLibrary(library, force = false) {
   const root = document.getElementById("externalModelLibrary");
   if (!root) return;
   root.hidden = false;
-  const signature = JSON.stringify([library, t("title")]);
-  if (!force && root.dataset.signature === signature) return;
-  // Do not replace an in-flight selection with an older status poll.
-  if (!force && root.querySelector("select")?.disabled) return;
-  root.dataset.signature = signature;
-  root.replaceChildren(text("h3", t("title")), text("p", t("internal")), text("p", t("help")));
+  const dialog = document.getElementById("modelLibraryDialog");
+  const editor = document.getElementById("modelLibraryEditor");
+  // Keep the submitted choice stable until its response arrives.
+  if (!force && (editor.dataset.saving || editor.querySelector("select")?.disabled)) return;
   const effective = library.models.find(m => m.id === library.effective);
-  root.append(text("p", `${t("current")}: ${effective?.name || library.effective_name || library.effective} · ${t((effective?.noo ?? library.effective_noo) ? "noo" : "no_noo")}`));
+  const selected = library.models.find(m => m.id === library.selected);
+  const effectiveName = effective?.name || library.effective_name || library.effective;
+  if (!root.querySelector("button")) {
+    const summary = text("div", "");
+    summary.className = "model-library__summary";
+    summary.append(text("strong", ""), text("p", ""));
+    const button = text("button", "");
+    button.id = "btnChangeModel";
+    button.type = "button";
+    button.className = "btn";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-controls", "modelLibraryDialog");
+    button.addEventListener("click", () => dialog.showModal());
+    root.append(summary, button);
+    document.getElementById("btnCloseModelLibrary").addEventListener("click", () => dialog.close());
+  }
+  root.querySelector("strong").textContent = selected?.name || library.selected;
+  const card = document.getElementById("egpuModelCard");
+  const state = card && !card.hidden ? document.getElementById("egpuModelState").textContent : "";
+  const internal = library.internal_models;
+  const current = library.internal || "CD210";
+  const next = internal?.[library.internal_selected];
+  const local = `${t("internal")} ${current}${next && next !== current ? " → " + next : ""}`;
+  const amount = card && !card.hidden ? document.getElementById("egpuModelAmount").textContent : "";
+  root.querySelector("p").textContent = [internal || !state ? local : "", library.internal_failed && t("failed"),
+    library.reboot_required && `${t("pending_apply")} · ${t("current")} ${effectiveName}`, state, amount].filter(Boolean).join(" · ");
+  root.dataset.state = card?.dataset.state || "";
+  root.querySelector("button").textContent = t("change");
+  document.getElementById("modelLibraryTitle").textContent = t("title");
+  document.getElementById("btnCloseModelLibrary").textContent = t("close");
+  const signature = JSON.stringify([library.models, library.selected, library.effective,
+    library.effective_name, library.effective_noo, library.reboot_required, internal, current, next, library.internal_failed, t("title")]);
+  if (!force && editor.dataset.signature === signature) return;
+  editor.dataset.signature = signature;
+  editor.replaceChildren(text("strong", t("external")), text("p", t("help")));
+  editor.append(text("p", `${t("current")} ${effectiveName} · ${t((effective?.noo ?? library.effective_noo) ? "noo" : "no_noo")}`));
   const label = text("label", t("next"));
   const select = document.createElement("select");
   select.setAttribute("aria-label", t("next"));
@@ -43,11 +79,36 @@ export function renderLibrary(library, force = false) {
   }
   select.value = library.selected;
   label.append(select);
-  select.addEventListener("change", async () => {
-    select.disabled = true;
-    if (!await action("select", select.value)) renderLibrary(library, true);
-    select.disabled = false;
-  });
-  root.append(label, text("p", t("shared")));
-  if (library.reboot_required) root.append(text("p", t("saved")));
+  const controls = [select];
+  function save(control, kind) {
+    control.addEventListener("change", async () => {
+      editor.dataset.saving = "1";
+      for (const item of controls) item.disabled = true;
+      try {
+        if (!await action(kind, control.value)) renderLibrary(library, true);
+      } finally {
+        delete editor.dataset.saving;
+        for (const item of controls) item.disabled = false;
+      }
+    });
+  }
+  save(select, "select");
+  editor.append(label, text("p", t("shared")));
+  if (library.reboot_required) editor.append(text("p", t("saved")));
+  if (!internal) return;
+  const internalLabel = text("label", t("internal"));
+  const choice = document.createElement("select");
+  choice.setAttribute("aria-label", t("internal"));
+  for (const [id, name] of Object.entries(internal)) {
+    const option = text("option", name);
+    option.value = id;
+    choice.append(option);
+  }
+  choice.value = library.internal_selected;
+  controls.push(choice);
+  save(choice, "select_internal");
+  internalLabel.append(choice);
+  editor.append(internalLabel, text("p", `${t("current")} ${current} · ${t("internal_help")}`));
+  if (library.internal_failed) editor.append(text("p", t("failed")));
+  else if (next !== current) editor.append(text("p", t("internal_saved")));
 }

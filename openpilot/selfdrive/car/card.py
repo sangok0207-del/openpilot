@@ -10,7 +10,7 @@ from openpilot.cereal import car, log
 
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
-from openpilot.common.runtime_diagnostics import RuntimeDiagnostics
+from openpilot.common.runtime_diagnostics import PhaseTiming, RuntimeDiagnostics
 from opendbc.can.native import BACKEND as CAN_BACKEND
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
@@ -22,14 +22,14 @@ from opendbc.car.car_helpers import get_car
 from opendbc.car.interfaces import CarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.alternative_experience import get_alternative_experience
-from openpilot.selfdrive.car.card_diagnostics import should_log_card_diagnostics
+from openpilot.selfdrive.car.card_diagnostics import invalid_can_messages, should_log_card_diagnostics
 from openpilot.selfdrive.car.cruise import VCruiseCarrot
 from openpilot.selfdrive.car.car_specific import MockCarState
 from openpilot.selfdrive.car.openpilot_toggle import CruiseMainOpenpilotToggle
 from openpilot.selfdrive.car.tesla_turn_signals import TeslaTurnSignals
 from openpilot.selfdrive.car.voice_indicator import NativeVoiceIndicator, native_indicator
 from openpilot.selfdrive.car.tesla_lane_signals import TeslaLaneSignals
-from openpilot.selfdrive.car.hyundai_spas import SpasSignals
+from openpilot.selfdrive.car.hyundai_kick import KickOutput
 from openpilot.selfdrive.controls.lib.lateral_readiness import LateralStartupGate
 from openpilot.selfdrive.controls.lib.desire_lib.tesla_turn import turn_signal_context
 from openpilot.selfdrive.carrot.xiaoge.xiaoge_vision import (
@@ -148,9 +148,7 @@ class Car:
     self.tesla_signal_log_ns = 0
     stock_signal = native_indicator(self.CP)
     self.native_voice_indicator = NativeVoiceIndicator(stock_signal) if stock_signal else None
-    self.spas_signals = SpasSignals(self.CP, self.params)
-    self.spas_signal_status = None
-    self.spas_signal_log_at = 0.
+    self.kick_output = KickOutput(self.CP, self.params, event=cloudlog.event)
 
     if self.CP.secOcRequired:
       # Copy user key if available
@@ -203,6 +201,7 @@ class Car:
     self.card_diag_slow_loop = 0
     self.card_diag_slow_process = 0
     self.card_diag_can_timeouts = 0
+    self.can_parser_result = ""
     self.xiaoge_vision_result: XiaogeVisionResult | None = None
     self.xiaoge_blindspot_sources = (False, False, False, False)
     self.xiaoge_blindspot_sources_published = None
@@ -213,7 +212,10 @@ class Car:
     self.card_diag_stage_current = dict.fromkeys(self.card_diag_stage_names, 0)
     self.card_diag_stage_sum_us = dict.fromkeys(self.card_diag_stage_names, 0)
     self.card_diag_stage_max_us = dict.fromkeys(self.card_diag_stage_names, 0)
-    self.runtime_diagnostics = RuntimeDiagnostics('card', cloudlog.event)
+    self.apply_timing = PhaseTiming()
+    self.apply_detail = {}
+    self.runtime_diagnostics = RuntimeDiagnostics('card', cloudlog.event, peak_metric='state_tail_ms',
+                                                  peak_metrics=('apply_ms',))
 
   def _log_tesla_signals(self, CS, now: int) -> None:
     changed = self.tesla_signals.status != self.tesla_signal_status
@@ -245,10 +247,15 @@ class Car:
     self.CI.CS.speedcam_engaged = self.sm['carControl'].enabled
     self.CI.CS.speedcam_v_cruise = self.v_cruise_helper.v_cruise_kph
     CS = self.CI.update(can_list)
-    self.spas_signals.observe(can_list, time.monotonic())
+    self.kick_output.observe_driver(can_list, CS, time.monotonic())
     if self.CP.brand == 'mock':
       CS = self.mock_carstate.update(CS)
     ci_done_ns = time.monotonic_ns()
+    # canError alert text2 (events.car_parser_result) names the timed-out messages
+    can_result = "" if CS.canValid else invalid_can_messages(self.CI.can_parsers.values())
+    if can_result != self.can_parser_result:
+      self.can_parser_result = can_result
+      self.params.put_nonblocking("CanParserResult", can_result)
 
     self.sm.update(0)
     sm_done_ns = time.monotonic_ns()
@@ -304,6 +311,9 @@ class Car:
     #self.v_cruise_helper.update_v_cruise(CS, self.sm['carControl'].enabled, self.is_metric)
     # A gas tap spent on a camera skip must not also raise the set speed by +10.
     self.v_cruise_helper.speedcam_gas_tok_consumed = getattr(self.CI.CS, "speedcam_gas_tok_consumed", False)
+    # Restart hand-over: Hyundai CAN-FD camera-SCC carstate reports the stock SCC set speed while it waits to take a
+    # cruising stock SCC over after a device restart (0 = nothing to adopt, and always 0 for other cars).
+    self.v_cruise_helper.stock_adopt_kph = getattr(self.CI.CS, "stock_adopt_kph", 0.)
     self.v_cruise_helper.update_v_cruise(CS, self.sm, self.is_metric)
     #self.t3 = time.monotonic()
     if self.sm['carControl'].enabled and not self.CC_prev.enabled:
@@ -326,6 +336,8 @@ class Car:
     CS.latEnabled = self.v_cruise_helper._lat_enabled
     CS.useLaneLineSpeed = self.v_cruise_helper.useLaneLineSpeedApply
     CS.carrotCruise = 1 if self.v_cruise_helper.carrot_cruise_active else 0
+    CS.parallaxAutoState = (self.v_cruise_helper.parallax_auto.state(CS, self.sm, time.monotonic())
+                            if self.v_cruise_helper._carrot_cruise_mode == 3 else 0)
 
     self.CI.CS.softHoldActive = CS.softHoldActive
     state_done_ns = time.monotonic_ns()
@@ -387,24 +399,6 @@ class Car:
   def controls_update(self, CS: car.CarState, CC: car.CarControl):
     """control update loop, driven by carControl"""
 
-    if self.spas_signals.enabled:
-      spas_sends = self.spas_signals.update(CS, self.sm, time.monotonic(), self.initialized_prev, self.CI.CC.frame)
-      if spas_sends:
-        self.pm.send('sendcan', can_list_to_can_capnp(spas_sends, msgtype='sendcan', valid=CS.canValid))
-      CC = CC.as_builder()
-      CC.hudControl.physicalBlinkerHold = self.spas_signals.hold_value
-      CC = CC.as_reader()
-      signal = self.spas_signals
-      if signal.status != self.spas_signal_status or ((signal.session.state != 'idle' or signal.test_direct and signal.test_request is not None) and time.monotonic() >= self.spas_signal_log_at):
-        cloudlog.event('hyundai_spas', state=signal.session.state, reason=signal.session.reason,
-                       request=signal.session.request, direction=signal.session.direction,
-                       left=CS.leftBlinker, right=CS.rightBlinker, hold=signal.hold_value,
-                       trial=signal.test_setting, trial_status=signal.status,
-                       restored_ack=signal.session.restore_ack, stock_resumed=signal.session.stock_resumed)
-        self.spas_signal_status = signal.status
-        self.spas_signal_log_at = time.monotonic()+1.
-
-
     if not self.initialized_prev:
       # Initialize CarInterface, once controls are ready
       # TODO: this can make us miss at least a few cycles when doing an ECU knockout
@@ -434,6 +428,7 @@ class Car:
         CC = CC.as_reader()
       # send car controls over can
       apply_start_ns = time.monotonic_ns()
+      self.apply_timing.reset()
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
       model_v2 = self.sm['modelV2'] if self.sm.valid['modelV2'] and self.sm.alive['modelV2'] else None
       radar_state = self.sm['radarState'] if self.sm.valid['radarState'] and self.sm.alive['radarState'] else None
@@ -445,7 +440,23 @@ class Car:
         CC.leftBlinker = CC.rightBlinker = False
         CC.assistantLaneSignalId = ''
         CC = CC.as_reader()
+      self.apply_timing.mark('apply_context')
+      if self.kick_output.configured:
+        kick_valid = (CS.canValid and not impact_reboot and model_v2 is not None and
+                      all(self.sm.valid[k] and self.sm.alive[k] and 0 <= time.monotonic()-self.sm.recv_time[k] < .2
+                          for k in ('carControl', 'modelV2')))
+        kick_now = time.monotonic()
+        self.CI.CC.kick_output_ready = self.kick_output.update(kick_valid, kick_now)
+        self.apply_timing.mark('apply_kick_update')
+        self.CI.CC.kick_direction = self.kick_output.request(
+          CS, kick_now, self.initialized_prev, self.CI.CC.kick_output_ready, clock=time.monotonic,
+          model=model_v2 if kick_valid else None, lateral_active=CC.latActive)
+        self.CI.CC.kick_request_id = self.kick_output.request_id
+        self.apply_timing.mark('apply_kick_request')
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos, model_v2, radar_state)
+      self.apply_timing.mark('apply_ci')
+      can_sends = self.kick_output.isolate(can_sends, model_v2, time.monotonic())
+      self.apply_timing.mark('apply_isolate')
       if self.tesla_signals.configured:
         fresh = all(self.sm.seen[s] and self.sm.alive[s] and self.sm.valid[s] and
                     0 <= time.monotonic() - self.sm.recv_time[s] <= 0.2 for s in ('carControl', 'modelV2'))
@@ -461,10 +472,21 @@ class Car:
         can_sends.extend(self.tesla_signals.update(CS, CC, self.sm['modelV2'].meta, fresh, signal_now,
                                                  turn_hold_allowed=turn_hold_allowed, lamp_intent=lamp_intent))
       apply_done_ns = time.monotonic_ns()
+      self.apply_timing.mark('apply_signals')
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
       sendcan_done_ns = time.monotonic_ns()
+      self.apply_timing.mark('apply_sendcan')
+      if self.kick_output.configured:
+        self.kick_output.feedback(CS, sendcan_done_ns * 1e-9, can_sends)
       if self.native_voice_indicator is not None:
         self.native_voice_indicator.update(sendcan_done_ns * 1e-9, CC, CS, self.CI.CS, can_sends)
+      self.apply_timing.mark('apply_feedback')
+      self.apply_detail.update(self.apply_timing.metrics)
+      controller_timing = getattr(self.CI.CC, 'runtime_timing', None)
+      if isinstance(controller_timing, PhaseTiming):
+        self.apply_detail.update(controller_timing.metrics)
+      if self.kick_output.configured:
+        self.apply_detail.update(self.kick_output.update_timing.metrics)
 
       process_us = (sendcan_done_ns - self.card_diag_recv_ns) // 1000
       self.card_diag_stage_current['apply'] = (apply_done_ns - apply_start_ns) // 1000
@@ -515,6 +537,7 @@ class Car:
 
   def step(self):
     cpu_start = time.thread_time()
+    self.apply_detail = {}
     CS = self.state_update()
 
     if self.cruise_main_toggle.update(CS.buttonEvents, self.sm['carControl'].enabled):
@@ -538,10 +561,14 @@ class Car:
     self.initialized_prev = initialized
     self.CS_prev = CS
     self.runtime_diagnostics.record(
-      context={'can_backend': CAN_BACKEND},
+      context={'can_backend': CAN_BACKEND, 'cruise_frame': self.v_cruise_helper.frame,
+               'cruise_params_refreshed': (self.v_cruise_helper.frame - 1) % 10 == 0,
+               'state_receive_mono_ns': self.card_diag_recv_ns},
       work_ms=(time.monotonic_ns() - self.card_diag_recv_ns) / 1e6,
       thread_cpu_ms=(time.thread_time() - cpu_start) * 1000,
       **{f'{name}_ms': value / 1000 for name, value in self.card_diag_stage_current.items()},
+      **self.v_cruise_helper.runtime_timing,
+      **self.apply_detail,
     )
 
   def params_thread(self, evt):

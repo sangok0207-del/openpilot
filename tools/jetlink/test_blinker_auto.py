@@ -140,15 +140,18 @@ def test_only_one_touch_can_is_sent_for_a_continuing_hold(tmp_path):
 def test_native_hold_reader_clears_stale_and_preserves_unrelated_vehicles(tmp_path):
   import json
   from types import SimpleNamespace
-  from openpilot.selfdrive.carrot.bluetooth.physical import HoldReader,FINGERPRINT
+  from openpilot.selfdrive.carrot.bluetooth.physical import HoldReader
   path=tmp_path/'lease.json'
   params=SimpleNamespace(get_int=lambda _:1)
-  reader=HoldReader(FINGERPRINT,params,path)
-  path.write_text(json.dumps(dict(stamp=10.,mode=1,fingerprint=FINGERPRINT,direction='left',override=True)))
+  cp=SimpleNamespace(carFingerprint='PROTOCOL_MATCHED_CAR',
+      brand='hyundai', passive=False, openpilotLongitudinalControl=True, extFlags=1 << 19)
+  reader=HoldReader(cp,params,path)
+  path.write_text(json.dumps(dict(stamp=10.,mode=1,fingerprint=cp.carFingerprint,direction='left',override=True)))
   assert reader.read(True,10.1)==2
   assert reader.read(True,10.36)==1
   assert reader.read(False,10.2)==1
-  assert HoldReader('other',params,path).read(True,10.1)==0
+  cp.extFlags=0
+  assert HoldReader(cp,params,path).read(True,10.1)==0
   params.get_int=lambda _:0
   assert reader.read(True,10.7)==0
 
@@ -156,7 +159,7 @@ def test_native_hold_reader_clears_stale_and_preserves_unrelated_vehicles(tmp_pa
 @pytest.mark.parametrize('value',[{}, {'stamp':float('nan')}, {'stamp':12}, {'stamp':10,'fingerprint':'other','mode':1,'direction':'left'}])
 def test_invalid_native_hold_lease_never_sets_hold(value):
   from openpilot.selfdrive.carrot.bluetooth.physical import lease_value
-  assert lease_value(value,10.1)==0
+  assert lease_value(value,10.1,'PROTOCOL_MATCHED_CAR')==0
 
 
 def test_unaccepted_start_expires_without_becoming_invisible_toggle():
@@ -253,24 +256,25 @@ def test_actual_audio_event_produces_timestamp_and_direction_only_on_cue():
   cls=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='SelfdriveD')
   fn=next(n for n in cls.body if isinstance(n,ast.FunctionDef) and n.name=='update_atc_events')
   ns={'time':NS(monotonic_ns=lambda:11000000000),
+      'LaneChangeState':NS(off='off',preLaneChange='preLaneChange',laneChangeStarting='laneChangeStarting'),
       'LaneChangeDirection':NS(left='left',right='right'),
       'EventName':NS(audioTurn='turn',audioLaneChange='lane')}
   exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),'exec'),ns)
   class SM(dict):
-    alive={'carrotMan':True}
+    alive={'carrotMan':True,'modelV2':False}
   sm=SM(carrotMan=NS(atcType='none'));events=[]
   obj=NS(sm=sm,events=NS(add=events.append),atc_type_last='',atc_turn_start=0,atc_turn_direction='none')
   run=ns['update_atc_events']
   for value in ('fork left prepare','fork left'):
     sm['carrotMan'].atcType=value;run(obj)
-  assert events==['lane'] and obj.atc_turn_start==0
+  assert events==[] and obj.atc_turn_start==0
   sm['carrotMan'].atcType='turn left';run(obj)
-  assert events==['lane','turn'] and obj.atc_turn_start==11000000000 and obj.atc_turn_direction=='left'
+  assert events==['turn'] and obj.atc_turn_start==11000000000 and obj.atc_turn_direction=='left'
   run(obj)
-  assert events==['lane','turn']
+  assert events==['turn']
   sm['carrotMan'].atcType='none';run(obj)
   sm['carrotMan'].atcType='turn right';run(obj)
-  assert events==['lane','turn','turn'] and obj.atc_turn_direction=='right'
+  assert events==['turn','turn'] and obj.atc_turn_direction=='right'
 
 
 def test_audio_cue_schema_roundtrip():
@@ -281,8 +285,10 @@ def test_audio_cue_schema_roundtrip():
     assert read.atcTurnStartMonoTime==11000000000 and str(read.atcTurnDirection)=='left'
 
 
-def test_actual_source_loop_starts_from_audio_cue_before_model_turn(monkeypatch):
+@pytest.mark.parametrize('stopped_speed', [0., -.003020115/3.6])
+def test_actual_source_loop_starts_from_audio_cue_before_model_turn(monkeypatch, stopped_speed):
   import blink_source as source
+  from opendbc.car.hyundai.values import HyundaiSafetyFlags
   import json
   import types
   from contextlib import nullcontext
@@ -302,7 +308,8 @@ def test_actual_source_loop_starts_from_audio_cue_before_model_turn(monkeypatch)
     sm['selfdriveState'].atcTurnDirection='left' if i else 'none'
     sm['carrotMan'].atcType='turn left' if i else 'none'
     sm['modelV2'].meta.desire='turnLeft' if i==2 else 'none'
-    sm['carState'].vEgo=0. if 3<=i<=5 else 5.
+    sm['carState'].vEgo=stopped_speed if 3<=i<=5 else 5.
+    sm['carState'].standstill=3<=i<=5
     sm['carState'].steeringAngleDeg=60. if i==6 else 0.
     sm['carControl'].latActive=not 3<=i<=5
     sm['livePose'].orientationNED.z=-.5 if i>=6 else 0.
@@ -311,7 +318,9 @@ def test_actual_source_loop_starts_from_audio_cue_before_model_turn(monkeypatch)
   fake_params.Params=lambda:NS(get=lambda _:b'cp',get_int=lambda _:1,get_bool=lambda _:True)
   fake_cereal=types.ModuleType('openpilot.cereal')
   fake_cereal.messaging=NS(SubMaster=lambda _:sm)
-  fake_cereal.car=NS(CarParams=NS(from_bytes=lambda _:nullcontext(NS(carFingerprint='HYUNDAI_IONIQ_5_PE'))))
+  fake_cereal.car=NS(CarParams=NS(from_bytes=lambda _:nullcontext(NS(carFingerprint='PROTOCOL_MATCHED_CAR',
+      brand='hyundai', passive=False, openpilotLongitudinalControl=True, extFlags=1 << 19,
+      safetyConfigs=[NS(safetyParam=HyundaiSafetyFlags.CANFD_BLINKER_KICK)]))))
   monkeypatch.setitem(sys.modules,'openpilot.common.params',fake_params)
   monkeypatch.setitem(sys.modules,'openpilot.cereal',fake_cereal)
   sock=NS(setblocking=lambda _:None,recv=lambda _:b'',send=lambda raw:sent.append(json.loads(raw)))
@@ -481,10 +490,12 @@ def test_missing_heading_cancels_turn_without_blocking_lane_mode():
   assert a.update(14,2,True,11.,'left','fork left','none','left',heading=None)==('lane','left')
 
 
+@pytest.mark.parametrize('kick', [False, True])
 @pytest.mark.parametrize('initial_ack', [False, True])
 @pytest.mark.parametrize('peer_after', ['driver_override', 'stale', 'error', 'guard_expired'])
-def test_tbt_source_preserves_confirmed_hold_through_receiver_override(monkeypatch, initial_ack, peer_after):
+def test_tbt_source_preserves_confirmed_hold_through_receiver_override(monkeypatch, initial_ack, peer_after, kick):
   import blink_source as source
+  from opendbc.car.hyundai.values import HyundaiSafetyFlags
   import json
   import types
   from contextlib import nullcontext
@@ -512,7 +523,7 @@ def test_tbt_source_preserves_confirmed_hold_through_receiver_override(monkeypat
     sm['selfdriveState'].atcTurnDirection = 'left' if index else 'none'
     sm['carrotMan'].atcType = 'turn left' if index else 'none'
     sm['carState'].leftBlinker = index >= 3
-    sm['carState'].steeringAngleDeg = 60. if 60 <= index < 70 else 20. if 70 <= index < 80 else 0.
+    sm['carState'].steeringAngleDeg = 60. if 60 <= index < 70 else 20.1 if 70 <= index < 80 else 0.
     sm['livePose'].orientationNED.z = -.5 if index >= 60 else 0.
 
   def receive(_):
@@ -532,7 +543,9 @@ def test_tbt_source_preserves_confirmed_hold_through_receiver_override(monkeypat
     get=lambda _: b'cp', get_int=lambda key: 1 if key in ('AutoBlinkerControl','AutoTurnControl') else 0,
     get_bool=lambda key: key == 'AlwaysLateral')))
   monkeypatch.setitem(sys.modules, 'openpilot.cereal', NS(messaging=NS(SubMaster=lambda _: sm),
-    car=NS(CarParams=NS(from_bytes=lambda _: nullcontext(NS(carFingerprint='HYUNDAI_IONIQ_5_PE'))))))
+    car=NS(CarParams=NS(from_bytes=lambda _: nullcontext(NS(carFingerprint='PROTOCOL_MATCHED_CAR',
+      brand='hyundai', passive=False, openpilotLongitudinalControl=True, extFlags=1 << 19,
+      safetyConfigs=[NS(safetyParam=HyundaiSafetyFlags.CANFD_BLINKER_KICK)]))))))
   sock = NS(setblocking=lambda _: None, recv=receive, send=lambda raw: sent.append(json.loads(raw)))
   monkeypatch.setattr(source.socket, 'socket', lambda **kw: sock)
   monkeypatch.setattr(source.select, 'select', lambda *args: ([sock] if len(sent) not in received else [], [], []))
@@ -541,10 +554,10 @@ def test_tbt_source_preserves_confirmed_hold_through_receiver_override(monkeypat
   monkeypatch.setattr(model, 'read_json', lambda *args: {})
   monkeypatch.setattr(model, 'config', dict)
   monkeypatch.setattr(model, 'atomic_json', lambda path, value: leases.append(value) if path.name == 'physical-hold.json' else None)
-  source.main(0)
+  source.main(0, kick=kick)
   assert len(leases) == 100
   assert all(not record['events'] for record in sent)
-  if initial_ack and peer_after == 'driver_override':
+  if initial_ack and peer_after == 'driver_override' and not kick:
     assert all(value['direction'] == 'left' and value['override'] for value in leases[8:80])
     assert len({record['hold']['id'] for record in sent[1:80]}) == 1
   else:
@@ -592,3 +605,16 @@ def test_b1_voice_uses_receiver_lamps_when_vehicle_port_has_none(direction, bit)
   assert not source.confirmed(hold, None, {'accepted_id':None,'lamps':bit}, cs)
   setattr(cs, ('right' if direction=='left' else 'left')+'Blinker', True)
   assert not source.confirmed(hold, hold['id'], {'accepted_id':hold['id'],'lamps':bit}, cs)
+
+
+@pytest.mark.parametrize('fault', ['passive', 'longitudinal', 'contract', 'protocol', None])
+def test_hold_capability_is_protocol_based(fault):
+  from types import SimpleNamespace as NS
+  from openpilot.selfdrive.carrot.bluetooth.physical import native_hold_supported, lease_value
+  cp = NS(brand='other' if fault == 'protocol' else 'hyundai', passive=fault == 'passive',
+          openpilotLongitudinalControl=fault != 'longitudinal', extFlags=0 if fault == 'contract' else 1 << 19,
+          carFingerprint='ANY_MATCHING_CAR')
+  assert native_hold_supported(cp) == (fault is None)
+  record = dict(stamp=10., mode=1, fingerprint=cp.carFingerprint, direction='right', override=True)
+  assert lease_value(record, 10.1, cp.carFingerprint) == 3
+  assert lease_value(record, 10.1, 'PREVIOUS_CAR') == 0

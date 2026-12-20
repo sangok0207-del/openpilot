@@ -127,6 +127,7 @@ function modelDisplayName(status) {
   if (explicitName) return explicitName;
 
   const modelId = String(status?.model_id || "").toLowerCase();
+  if (modelId.includes("springbock")) return "Springbock";
   if (modelId.includes("light-speed-2")) return "Light speed 2";
   if (modelId.includes("light-speed")) return "Light speed";
   if (modelId.includes("flip-flop")) return "Flip Flop";
@@ -149,10 +150,14 @@ function modelDisplayTitle(status, fallbackTitle = t("title")) {
 }
 
 function render(status = lastStatus) {
+  renderStatus(status);
+  renderLibrary(status?.library);
+}
+
+function renderStatus(status) {
   const card = document.getElementById("egpuModelCard");
   if (!card) return;
   lastStatus = status;
-  renderLibrary(status?.library);
   if (!status?.available && !status?.jetlink) {
     card.hidden = true;
     return;
@@ -269,6 +274,7 @@ async function refresh() {
 }
 
 async function requestCompileRestart() {
+  document.getElementById("modelLibraryDialog")?.close();
   if (!await appConfirm(t("restart_confirm"), { title: t("restart") })) return;
   const button = document.getElementById("btnEgpuCompileRestart");
   restartPending = true;
@@ -291,6 +297,7 @@ async function requestCompileRestart() {
 }
 
 async function requestVerification() {
+  document.getElementById("modelLibraryDialog")?.close();
   const sha256 = lastStatus?.sha256;
   if (!await appConfirm(t("retry_confirm"), { title: t("retry_verification") })) return;
   const button = document.getElementById("btnEgpuRetryVerification");

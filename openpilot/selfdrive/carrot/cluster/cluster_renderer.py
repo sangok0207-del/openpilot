@@ -281,6 +281,14 @@ CRUISE_OVERRIDE_SPEED_CENTER_Y = SPEED_PANEL_Y + 30 * SPEED_HUD_SCALE
 CRUISE_OVERRIDE_LABEL_CENTER_Y = SPEED_PANEL_Y - 4 * SPEED_HUD_SCALE
 CRUISE_OVERRIDE_LABEL_FONT_SIZE = 25 * SPEED_HUD_SCALE
 CRUISE_OVERRIDE_SPEED_FONT_SIZE = 52 * SPEED_HUD_SCALE
+VEHICLE_CURVE_SPEED_CENTER_X = CRUISE_OVERRIDE_SPEED_CENTER_X + 100.0
+VEHICLE_CURVE_SPEED_CENTER_Y = CRUISE_OVERRIDE_SPEED_CENTER_Y
+VEHICLE_CURVE_LABEL_CENTER_Y = CRUISE_OVERRIDE_LABEL_CENTER_Y
+VEHICLE_CURVE_LABEL_FONT_SIZE = 22 * SPEED_HUD_SCALE
+VEHICLE_CURVE_SPEED_FONT_SIZE = 45 * SPEED_HUD_SCALE
+VEHICLE_JUNCTION_CENTER_X = CRUISE_OVERRIDE_SPEED_CENTER_X + 46.0
+VEHICLE_JUNCTION_CENTER_Y = CRUISE_OVERRIDE_SPEED_CENTER_Y + 46.0 * SPEED_HUD_SCALE
+VEHICLE_JUNCTION_FONT_SIZE = 20 * SPEED_HUD_SCALE
 # Center the gap number in the hollow of speed_bg.png's right curl.
 SPEED_GAP_CENTER_X = SPEED_PANEL_X + SPEED_PANEL_W * 0.92
 SPEED_GAP_CENTER_Y = SPEED_PANEL_Y + SPEED_PANEL_H * 0.835
@@ -472,7 +480,11 @@ CLEAN_TTC_RED_S = 2.5
 # EV6 HUD patch v22: signal assist chip, see ClusterUiRenderer._ev6_draw_signal_assist_chip
 CLEAN_CAMERA_SHOW_M = 1000  # speed camera chip appears this far before the camera
 CLEAN_SLOWDOWN_LABELS_KO = {
-    "turn": "커브", "vturn": "커브", "atc": "커브", "atc2": "커브", "cam": "카메라", "section": "구간단속",
+    "curve": "커브", "hda_curve": "커브", "vturn": "비전커브",
+    "ramp": "램프", "hda_ramp": "램프",
+    "turn": "회전", "atc": "ATC", "atc2": "다음 안내", "hda_atc": "회전",
+    "fork": "분기", "uturn": "유턴",
+    "cam": "카메라", "section": "구간단속",
     "bump": "방지턱", "school": "어린이", "police": "경찰", "road": "도로제한", "route": "경로",
     "model": "모델", "gas": "가속", "eco": "에코", "apply": "감속", "waze": "waze",
 }
@@ -1242,6 +1254,7 @@ class ClusterUiRenderer:
         self.hidden = False
         self._nav_model_texture = None
         self._nav_model_checked = 0.
+        self._nav_model_message = None
         self._nav_model_mtime = 0
         self._nav_model_fresh = False
         self._window_open = False
@@ -1880,7 +1893,7 @@ class ClusterUiRenderer:
         self._profile_add("render.alert", profile_stage)
 
     def _draw_nav_model_map(self):
-        from openpilot.selfdrive.navigation.preview import PREVIEW_PATH, preview_fresh
+        from openpilot.selfdrive.navigation.preview import PREVIEW_PATH, preview_fresh, preview_reason
         # Mode 7 keeps the normal driving view/HUD on the left. The map uses
         # only the existing right information panel, including in 3D views.
         rl.draw_rectangle(NAVI_LIVE_PANEL_X, 0, NAVI_LIVE_PANEL_W, DESIGN_HEIGHT, rl.BLACK)
@@ -1889,6 +1902,16 @@ class ClusterUiRenderer:
         if now >= self._nav_model_checked:
             self._nav_model_checked = now + .5
             self._nav_model_fresh = preview_fresh()
+            reason = preview_reason() if self._nav_model_fresh else "waiting"
+            # Image-only display bridges have no local status file ("waiting").
+            # A fresh local PNG can also be a black frame while mapsd is waiting.
+            self._nav_model_message = {
+                "position": "waiting for GPS", "route": "waiting for route", "tiles": "waiting for map tiles",
+                "instruction": "waiting for guidance", "route_position": "off route",
+                "route_match": "matching route", "route_recalculating": "recalculating route", "slow": "loading map",
+            }.get(reason)
+            if self._nav_model_message:
+                self._nav_model_fresh = False
             if self._nav_model_fresh:
                 try:
                     mtime = PREVIEW_PATH.stat().st_mtime_ns
@@ -1911,7 +1934,7 @@ class ClusterUiRenderer:
             self._draw_text("Mapbox / Protomaps | (c) OpenStreetMap", center_x,
                             DESIGN_HEIGHT - 40, 14, (180, 180, 180), "center")
         else:
-            self._draw_text("NAV MAP: waiting for route / GPS / tiles", center_x,
+            self._draw_text("NAV MAP: " + (self._nav_model_message or "waiting for route / GPS / tiles"), center_x,
                             DESIGN_HEIGHT / 2, 24, (255, 255, 255), "center")
 
     def _ego_model(self, name: str):
@@ -8533,6 +8556,42 @@ class ClusterUiRenderer:
                 CRUISE_OVERRIDE_SPEED_CENTER_Y,
                 CRUISE_OVERRIDE_SPEED_FONT_SIZE,
                 override_color,
+                (0, 0, 0),
+                2,
+                anchor="center",
+            )
+
+        if state.vehicle_navi_curve_speed_kph is not None and 0.0 < state.vehicle_navi_curve_speed_kph < 250.0:
+            curve_label = "ramp" if state.vehicle_navi_curve_is_ramp else "curve"
+            curve_speed_text = str(int(round(display_speed(state.vehicle_navi_curve_speed_kph, self.is_metric))))
+            self._draw_text_with_stroke(
+                curve_label,
+                VEHICLE_CURVE_SPEED_CENTER_X,
+                VEHICLE_CURVE_LABEL_CENTER_Y,
+                VEHICLE_CURVE_LABEL_FONT_SIZE,
+                VEHICLE_NAVI,
+                (0, 0, 0),
+                2,
+                anchor="center",
+            )
+            self._draw_text_with_stroke(
+                curve_speed_text,
+                VEHICLE_CURVE_SPEED_CENTER_X,
+                VEHICLE_CURVE_SPEED_CENTER_Y,
+                VEHICLE_CURVE_SPEED_FONT_SIZE,
+                VEHICLE_NAVI,
+                (0, 0, 0),
+                2,
+                anchor="center",
+            )
+
+        if state.vehicle_navi_junction_badge:
+            self._draw_text_with_stroke(
+                state.vehicle_navi_junction_badge,
+                VEHICLE_JUNCTION_CENTER_X,
+                VEHICLE_JUNCTION_CENTER_Y,
+                VEHICLE_JUNCTION_FONT_SIZE,
+                VEHICLE_NAVI,
                 (0, 0, 0),
                 2,
                 anchor="center",

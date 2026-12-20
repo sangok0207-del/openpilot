@@ -123,8 +123,28 @@ from active inference losing its connection, a real error or excessive heat.
 Do not suppress real faults to clear a warning. The eGPU model compilation button
 is unavailable for a Jetson-only installation.
 
-Use the [short Korean installation guide](https://github.com/ajouatom/carrot-jetson/blob/main/docs/INSTALL-WINDOWS-KO.md):
-extract the installer ZIP and run 01, then 02. Image preparation and the USB-C fix are automatic. Wi-Fi settings come from the connected
+Jetson runtimes with automatic power setup select the board's installed NVIDIA
+`MAXN_SUPER` profile at startup and configure its clocks. Power-mode selection
+is automatic. A missing-profile or firmware-clock-limit message on the status
+card calls for checking image and board boot-firmware compatibility. If the
+message requests a reboot, fully reboot Jetson while parked. Setup results and
+available profiles are also recorded in the route log.
+`Non-Super boot firmware` indicates that the board is running a regular-mode
+boot configuration. Check the Super boot configuration. GitPull on existing
+images updates power-mode selection. Initial model preparation also takes time
+to build the recipient's TensorRT engine.
+
+The `v0.6.0-super-auto-preview` checks the Orin Nano 8GB developer kit
+on SD startup. When needed, it stages the included NVIDIA 36.4.7 Super capsule
+and automatically reboots. The next boot verifies firmware status, Super identity
+and GPU clocks before model preparation. Keep power connected throughout the
+firmware update. The USB boot screen reports failures, and DATA retains installation progress.
+Boards unable to boot a JetPack 6.x SD require NVIDIA's prerequisite firmware
+upgrade. Physical firmware installation and boot remain unverified for this preview.
+See the [automatic firmware SD download and validation scope](https://github.com/ajouatom/openpilot/releases/tag/jetson-super-auto-sd-20261112).
+
+Download the installer ZIP from the release above, extract it fully, and run 01,
+then 02. Image preparation and the USB-C fix are automatic. Wi-Fi settings come from the connected
 comma, so changing its SSID/password does not require removing the SD card.
 The existing P-gear summary display remains intentional. See the guide's preview
 notice for physical validation limits of each installation path.
@@ -136,6 +156,24 @@ notice for physical validation limits of each installation path.
 - `Language`: change the Carrot Web language.
 - `Web Settings`: configure the Drive layout, video, HUD, AR, and other web-only display options.
 - `Info`: view and copy the device type, branch, commit, identifiers, and network information.
+
+### Bluetooth connections and the OBD2 dongle
+
+In **Tools → Bluetooth** (Bluetooth connections) choose a use for each device: a Bluetooth remote or the OBD2 dongle.
+
+- Plug a Bluetooth ELM327 dongle into the OBD port and close the phone app. The dongle accepts one device at a time.
+- Stationary with cruise off, scan and press `Use as OBD2 dongle`. A BLE dongle needs no pairing.
+  A dongle that asked your phone for a PIN uses `Use as OBD2 dongle (PIN pairing)`.
+- Choosing the dongle turns OBD logging on; there is no separate setting. `Not used` or `Delete` turns it off.
+- It connects only while driving. With the ignition off it releases the dongle so the phone app can connect again.
+- Values are logged as `obdData` and only displayed. They are never used for vehicle control.
+- C4 side column: on EVs pack voltage, power, BMS limit, battery temperature and the tires; on other cars the tires only.
+  While connected, the first tap names each value for 5 seconds.
+- The Carrot Web drive view tire badge prefers the dongle's values and falls back to the car's TPMS after 5 seconds without data.
+- **Tools → OBD diagnostics (beta)** only **reads**: live values, cell voltages, ECU data, OBD standard values, trouble codes
+  and module identification. It never clears trouble codes or sends write requests.
+
+The EV values were checked on an Ioniq 5 PE. Other cars read the OBD standard (Mode 01) only, not yet verified on a car.
 
 ### Git Commands
 
@@ -231,17 +269,21 @@ If only video is missing, check whether another browser owns the stream, whether
 - [Cruise and Following Gap](cruise-gap.md)
 - [Radar Tracks and Corner Radar](radar.md)
 
-### External driving model selection (`carrot-wip`)
+### Driving model selection (`carrot-wip`)
 
-In Tools, choose N16 Nav, Flip Flop, Light speed or Light speed 2 under **External driving model**. The choice saves automatically.
-The choice applies to both eGPU and Jetson; the internal model stays fixed at CD210.
+In Tools, open **Change model**. Internal and external choices save separately.
+Choose CD210 (default) or Scarab for use without external hardware or after a disconnect.
+Park and restart comma for an internal change. Scarab compiles on first use. If preparation fails, CD210 runs for that boot.
+The optional CD210 signal observer is unavailable on Scarab.
+
+The shared eGPU and Jetson choices are N16 Nav (default), Flip Flop, Light speed, Light speed 2 and Springbock.
 Saving does not switch a running model. With ignition off and internet available, reboot
 both comma and Jetson to download, verify, and apply the choice. A new Jetson model also
 needs engine preparation. The eGPU downloads the official precompiled PKL without
 recompiling the driving model itself.
 
 `NOO supported` identifies models accepting route images and navigation inputs. Currently
-N16 supports these inputs; Flip Flop, Light speed and Light speed 2 do not. This label does not establish current
+only N16 Nav supports these inputs. This label does not establish current
 route validity or driving performance. MD v3 has been retired from the list. Flip Flop uses
 the official ONNX replaced on 2026-10-24; its hash differs from the historical MD v3 ONNX.
 
