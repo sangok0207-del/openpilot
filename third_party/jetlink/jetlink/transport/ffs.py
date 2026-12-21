@@ -81,6 +81,14 @@ EP_OPEN_TIMEOUT = 10.0
 # drive. Unbinding the UDC dequeues it, the writev returns ESHUTDOWN, and the
 # caller retries. A real write is ~3.6 ms.
 WRITE_TIMEOUT = 15.0
+# sangok 12-21: until the peer has answered once, a queued write is the first
+# HELLO racing a Jetson that is still booting. Its boot gate does not drain a
+# write queued before it started, so waiting the full 15 s only delays the
+# rebind that lets it see us (measured ~12 s lost on every ignition). Give the
+# first write 5 s; after any reply the normal budget applies. Touch the file
+# below to switch back to 15 s.
+FIRST_WRITE_TIMEOUT = 5.0
+FAST_HELLO_OFF = '/data/jetlink_fast_hello_off'
 UDC_SYSFS = '/sys/class/udc'
 # How long close() waits for the reader thread after unbinding, which is what
 # wakes it. A read the kernel will not complete is left to die with the process.
@@ -220,6 +228,7 @@ class FfsTransport(StreamTransport):
     self._reader_error: str | None = None
     self._closing = False
     self._had_host = False
+    self._peer_answered = False  # sangok 12-21
     self._open_lock = threading.Lock()
     self._write_aborted = False
     self._reader: threading.Thread | None = None
@@ -518,9 +527,15 @@ class FfsTransport(StreamTransport):
     finally:
       self._bounded_envelope = False
 
+  def _initial_write_timeout(self) -> float:
+    """sangok 12-21: 5 s before the peer has ever answered, 15 s after."""
+    if getattr(self, '_peer_answered', True) or os.path.exists(FAST_HELLO_OFF):
+      return WRITE_TIMEOUT
+    return FIRST_WRITE_TIMEOUT
+
   def _write(self, bufs: list[memoryview]) -> int:
     self._ensure_epfiles()
-    self._write_budget = self._write_timeout(WRITE_TIMEOUT)
+    self._write_budget = self._write_timeout(self._initial_write_timeout())
     # See _IO_SIGNALS: a signal here duplicates data on the wire.
     # The public wrapper converts every returned number to an enum in Python.
     # Use its identical C primitive and preserve the raw mask for restoration.
@@ -646,6 +661,7 @@ class FfsTransport(StreamTransport):
       read_finished = time.monotonic()
       self._ready_deadline = None
       self._had_host = True
+      self._peer_answered = True  # sangok 12-21
       with self._cv:
         self._chunks.append((memoryview(buf)[:got], read_finished,
                              read_started - prepare_started, read_finished - read_started))
