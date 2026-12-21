@@ -25,6 +25,9 @@ CACHE_DIR = "/data/h2_alert"
 STATIONS_CSV = os.path.join(CACHE_DIR, "stations.csv")
 LAST_POS_PATH = os.path.join(CACHE_DIR, "last_pos.json")
 HUD_PATH = "/dev/shm/h2_station.json"
+# sangok 12-21: owner-entered prices win over the yearly KPETRO CSV.
+# {"<충전소 관리번호>": {"name": "...", "price": 10450}} (or just a number). Delete the file to go back.
+PRICE_OVERRIDE_PATH = os.path.join(CACHE_DIR, "prices.json")
 STATIONS_URL = "https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=FILE_000000007629002&fileDetailSn=1&insertDataPrcus=N"
 LIVE_URL = "https://apis.data.go.kr/B552532/h2nbiz_3/currentInfo?serviceKey={}&numOfRows=1000&pageNo=1"
 NAV_URL = "https://sangok0207-del.github.io/h2-go/?lat={lat}&lng={lng}&name={name}&app="
@@ -84,8 +87,32 @@ def km(lat1, lon1, lat2, lon2) -> float:
   return 12742 * math.asin(math.sqrt(a))
 
 
+def load_price_override() -> dict[str, int]:
+  try:
+    with open(PRICE_OVERRIDE_PATH, encoding="utf-8") as f:
+      raw = json.load(f)
+  except FileNotFoundError:
+    return {}
+  except Exception:
+    cloudlog.exception("h2_alert: price override unreadable")
+    return {}
+  out = {}
+  for mno, v in (raw.items() if isinstance(raw, dict) else ()):
+    price = v.get("price") if isinstance(v, dict) else v
+    if isinstance(price, int) and price > 0:
+      out[str(mno)] = price
+  return out
+
+
+def station_price(mno: str, s: dict, override: dict[str, int]) -> int | None:
+  if mno in override:
+    return override[mno]
+  return int(s["판매가격"]) if (s.get("판매가격") or "").isdigit() else None
+
+
 def nearest_open(key: str, lat: float, lon: float, n: int = 3) -> list[dict]:
   stations = load_stations()
+  override = load_price_override()
   items = json.loads(http_get(LIVE_URL.format(key)))["body"]["items"]["item"]
   live = {i["chrstn_mno"]: i for i in items}
   res = []
@@ -96,7 +123,7 @@ def nearest_open(key: str, lat: float, lon: float, n: int = 3) -> list[dict]:
     res.append({
       "name": s["충전소명"], "km": round(km(lat, lon, s["lat"], s["lon"]), 1), "lat": s["lat"], "lon": s["lon"],
       "wait": int(lv.get("wait_vhcle_alge") or 0), "congestion": lv.get("cnf_sttus_nm") or "",
-      "price": int(s["판매가격"]) if (s.get("판매가격") or "").isdigit() else None,
+      "price": station_price(mno, s, override),
     })
   res.sort(key=lambda r: r["km"])
   return res[:n]
