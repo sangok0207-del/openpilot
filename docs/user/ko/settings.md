@@ -288,7 +288,9 @@ VW MEB(ID.4 포함)에도 수동 조향비와 학습 비율이 적용됩니다. 
 | [추종응답성](cruise-gap.md#lead-response) | `LeadAccelResponse`, `LeadAccelResponseTF1`–`LeadAccelResponseTF4` | 모든 차간 단계의 앞차 출발·가속 추종과 접근 반응 |
 | [당근 크루즈](cruise-gap.md#carrot-cruise) | `CruiseEcoControl`, `CruiseCoastingPercent`, `CarrotCruiseMode`, `CarrotCruiseDecel`, `CarrotCruiseAtcDecel` | 연비 제어, 진입 기준속도를 고정하는 코스팅 여유(기본 0%: 기존 제어), 당근 크루즈 감속 특성 |
 
-기본값 0을 유지하면 기존 크루즈를 사용합니다. [당근크루즈모드](cruise-gap.md#carrot-cruise) 3을 선택하면 일반 크루즈 작동 중 신호 정지 계획이나 가까운 회전·분기 안내에 따라 Parallax가 가감속과 조향을 보조합니다.
+[당근크루즈모드](cruise-gap.md#carrot-cruise) 0은 기존 방식입니다. 모드 3에서는 [LFA버튼작동모드](buttons-presets.md#button-modes)를 2로 설정한 뒤 LFA를 짧게 눌렀다 떼세요. 콤마4의 회색 **Carrot**은 대기 중이라는 뜻입니다. 일반 크루즈는 별도로 켜야 하며, 당근파일럿이 가감속을 제어하고 신호 정지나 회전 안내 등 조건이 맞아 Parallax가 작동하면 녹색으로 바뀝니다.
+
+V4.2.0의 고속 차로 중앙 보정은 Parallax 조향이 허용될 때만 작동합니다. 모드 1과 감속 전용 구간에서는 적용되지 않습니다. [모델 변경 창](carrot-web.md)에서 버전과 주의 사항을 확인하세요.
 
 `MyDrivingMode`는 `1` 연비, `2` 안전, `3` 일반, `4` 고속 모드입니다. 고속 모드는 신호 감지를 무시하고 가속 성향을 높이므로 모드 이름만 보고 선택하지 말고 설명을 확인하세요.
 
@@ -569,7 +571,7 @@ CCNC 계기판(`CcncClusterDisplay`에 적은 차량):
 
 Carrot Web의 **도구 → Nav Map / 내비 지도**에서 지도를 보고 목적지를 검색·선택하거나 취소합니다. **설정 → 네트워크 → Mapbox**에 Public 키를 먼저 등록하세요. Secret 키는 이 기능에 필요하지 않습니다. 목적지는 재시작 후에도 유지합니다. Waze 제한속도·단속 정보와 Mapbox 경로·회전 안내를 함께 사용할 수 있습니다. 당근내비가 연결되면 당근내비 속도·TBT·경로를 우선하며, 당근내비 경로가 비어 있어도 저장된 Mapbox 경로를 섞어 쓰지 않습니다.
 
-지도는 onroad에서 위치와 안내가 유효할 때 생성됩니다. USB 화면은 `ClusterHudScreenMode=7`로 주행 화면 오른쪽에 같은 이미지를 표시합니다. N16 Nav는 eGPU와 Jetson 모두에서 내비 경로 입력을 사용합니다. Flip Flop, Light speed, Light speed 2, Springbock은 NOO를 지원하지 않습니다. 내부 모델(CD210 또는 Scarab)은 외부 모델과 별도로 선택하며 운전자 감시 모델은 바뀌지 않습니다. Mapbox 검색·경로·타일은 네트워크와 사용 가능한 계정/키가 필요하며, 저장 가능한 검색 결과를 요청하므로 Permanent Geocoding 권한이 필요합니다. [설계·검증 범위](../../nav_model_integration_20261012.md)를 참고하세요.
+지도는 onroad에서 위치와 안내가 유효할 때 생성됩니다. USB 화면은 `ClusterHudScreenMode=7`로 주행 화면 오른쪽에 같은 이미지를 표시합니다. N16 Nav는 eGPU와 Jetson 모두에서 내비 경로 입력을 사용합니다. Flip Flop, Light speed, Light speed 2, 일반 Springbock은 NOO를 지원하지 않습니다. [외부 모델 변경](carrot-web.md) 창에서 두 Springbock 모델의 Jetson Parallax 버전과 주의 사항을 확인할 수 있습니다. 버전 줄을 누르면 이전 버전에서 달라진 점을 볼 수 있습니다. **⚠ 주의 · Springbock NOO v8**을 선택하고 확인하면 Jetson에서 경로 입력을 사용할 수 있습니다. eGPU에는 일반 Springbock이 적용됩니다. 실험 모델이므로 정차 후 시동을 끄고 콤마와 Jetson을 재부팅하세요. 내부 모델(CD210, Scarab, K-model Nav) 중 K-model Nav는 외부 장치 없이 NOO를 지원합니다. 내부 모델은 외부 모델과 별도로 선택하며 운전자 감시 모델은 바뀌지 않습니다. Mapbox 검색·경로·타일은 네트워크와 사용 가능한 계정/키가 필요하며, 저장 가능한 검색 결과를 요청하므로 Permanent Geocoding 권한이 필요합니다. [설계·검증 범위](../../nav_model_integration_20261012.md)를 참고하세요.
 # 앞차 브레이크등 관찰 (시험)
 
 신호감지 설정의 **앞차 브레이크등 관찰**(`LeadBrakeLights`)은 기본 OFF입니다.
